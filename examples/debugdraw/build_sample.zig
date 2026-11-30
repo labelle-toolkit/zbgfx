@@ -4,7 +4,7 @@ const zbgfx = @import("zbgfx");
 
 pub fn build(
     b: *std.Build,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     target: std.Build.ResolvedTarget,
 ) !void {
     //

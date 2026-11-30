@@ -4,7 +4,7 @@ const zbgfx = @import("zbgfx");
 
 pub fn build(
     b: *std.Build,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     target: std.Build.ResolvedTarget,
 ) !void {
 
@@ -40,7 +40,7 @@ pub fn build(
         .{
             .target = target,
             .optimize = optimize,
-            .imgui_include = zgui.path("libs").getPath(b),
+            .imgui_include = zgui.path("libs"),
         },
     );
 
