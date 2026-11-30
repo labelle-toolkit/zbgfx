@@ -540,7 +540,6 @@ pub fn build(b: *std.Build) !void {
             });
         }
 
-
         shaderc.root_module.linkLibrary(glslang_lib);
         shaderc.root_module.linkLibrary(spirv_opt_lib);
         shaderc.root_module.linkLibrary(spirv_cross_lib);
@@ -637,7 +636,6 @@ const bimg_files = .{
     "libs/bimg/3rdparty/astc-encoder/source/astcenc_weight_align.cpp",
     "libs/bimg/3rdparty/astc-encoder/source/astcenc_weight_quant_xfer_tables.cpp",
 };
-
 
 const glsl_lang_files = .{
     glslang_path ++ "SPIRV/GlslangToSpv.cpp",
