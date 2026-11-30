@@ -13,7 +13,7 @@ When [zig](https://codeberg.org/ziglang/zig) meets [bgfx](https://github.com/bka
 - [x] Shader compile in `build.zig` and embed as zig module.
 - [x] Binding for [DebugDraw API](https://github.com/bkaradzic/bgfx/tree/master/examples/common/debugdraw)
 - [x] `imgui` render backend. Use build option `imgui_include` to enable. ex. for
-  zgui: `.imgui_include = zgui.path("libs").getPath(b),`
+  zgui: `.imgui_include = zgui.path("libs"),`
 - [ ] Zig based allocator.
 
 > [!IMPORTANT]
@@ -56,7 +56,7 @@ Zig binding is licensed by [WTFPL](LICENSE)
 
 ## Zig version
 
-Minimal is `0.16.0`. But you know try your version and believe.
+Minimal is `0.17.1`. But you know try your version and believe.
 
 ## Bgfx version
 
@@ -158,6 +158,11 @@ examples/zig-out/bin/shader-runtime
 ### [ZGui](examples/zgui/)
 
 Minimal setup for zgui/ImGui.
+
+> [!IMPORTANT]
+>
+> Currently disabled in `examples/build.zig`: the imgui backend does not build
+> against the vendored bgfx API 161.
 
 ```sh
 examples/zig-out/bin/zgui
