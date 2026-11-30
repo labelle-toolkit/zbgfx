@@ -33,11 +33,11 @@ pub fn build(b: *std.Build) !void {
     // bgfx/bx/bimg are C++ and need emscripten's libc/libc++ and EGL/GLES
     // headers, which the Zig toolchain does not ship for wasm32-emscripten.
     // Only consulted for emscripten targets; ignored otherwise.
-    const emsdk_sysroot = b.option([]const u8, "emsdk_sysroot", "Path to the emscripten sysroot 'include' dir (wasm32-emscripten builds)");
+    const emsdk_sysroot = b.option(std.Build.LazyPath, "emsdk_sysroot", "Path to the emscripten sysroot 'include' dir (wasm32-emscripten builds)");
 
     const options = .{
         .shared = b.option(bool, "shared", "Build as shared library.") orelse false,
-        .imgui_include = b.option([]const u8, "imgui_include", "Path to imgui (need for imgui bgfx backend)"),
+        .imgui_include = b.option(std.Build.LazyPath, "imgui_include", "Path to imgui (need for imgui bgfx backend)"),
         // Emscripten/WebGL is single-threaded; bx auto-disables threading there
         // and bgfx's render thread is not used, so force MULTITHREADED off for
         // wasm regardless of the flag's value.
@@ -53,16 +53,16 @@ pub fn build(b: *std.Build) !void {
         // Default it off for emscripten (can still be forced on to build a
         // separate host shaderc).
         .with_shaderc = b.option(bool, "with_shaderc", "Compile with shaderc executable") orelse !is_emscripten,
-        .shaderc_optimize = b.option(std.builtin.OptimizeMode, "shaderc_optimize", "Shaderc optimize mode") orelse .ReleaseFast,
+        .shaderc_optimize = b.option(std.lang.Optimize, "shaderc_optimize", "Shaderc optimize mode") orelse .fast,
     };
 
     // Adds the emscripten sysroot include path to a compile step and aliases
     // bx's version macros. No-op on native targets (and when no sysroot given).
     const emInclude = struct {
-        fn add(step: *std.Build.Step.Compile, emscripten: bool, sysroot: ?[]const u8) void {
+        fn add(step: *std.Build.Step.Compile, emscripten: bool, sysroot: ?std.Build.LazyPath) void {
             if (!emscripten) return;
             if (sysroot) |s| {
-                step.root_module.addSystemIncludePath(.{ .cwd_relative = s });
+                step.root_module.addSystemIncludePath(s);
             }
             // bx version-macro drift (arguably an upstream bug in bkaradzic/bx):
             // bx's `include/bx/platform.h` computes BX_PLATFORM_EMSCRIPTEN from
@@ -79,13 +79,6 @@ pub fn build(b: *std.Build) !void {
             step.root_module.addCMacro("__EMSCRIPTEN_TINY__", "__EMSCRIPTEN_tiny__");
         }
     }.add;
-
-    const options_step = b.addOptions();
-    inline for (std.meta.fields(@TypeOf(options))) |field| {
-        options_step.addOption(field.type, field.name, @field(options, field.name));
-    }
-    const options_module = options_step.createModule();
-    _ = options_module; // autofix
 
     const use_lld = !target.result.os.tag.isDarwin();
 
@@ -132,7 +125,7 @@ pub fn build(b: *std.Build) !void {
             else => break :blk target,
         }
         var query = target.query;
-        query.cpu_features_add.addFeature(@intFromEnum(std.Target.x86.Feature.sse4_2));
+        query.cpu_features_add.addFeature(@backingInt(std.Target.x86.Feature.sse4_2));
         break :blk b.resolveTargetQuery(query);
     };
 
@@ -312,7 +305,7 @@ pub fn build(b: *std.Build) !void {
     //
     const bgfx_imgui_path = "libs/bgfx/examples/common/imgui/";
     if (options.imgui_include) |include| {
-        bgfx.root_module.addIncludePath(.{ .cwd_relative = include });
+        bgfx.root_module.addIncludePath(include);
         bgfx.root_module.addCSourceFiles(.{
             .flags = &cxx_options,
             .files = &[_][]const u8{
@@ -361,7 +354,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = b.createModule(.{
                 .target = target,
                 .optimize = options.shaderc_optimize,
-                .strip = options.shaderc_optimize != .Debug,
+                .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
             }),
             .use_llvm = true,
@@ -440,7 +433,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = b.createModule(.{
                 .target = target,
                 .optimize = options.shaderc_optimize,
-                .strip = options.shaderc_optimize != .Debug,
+                .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
             }),
             .use_llvm = true,
@@ -476,7 +469,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = b.createModule(.{
                 .target = target,
                 .optimize = options.shaderc_optimize,
-                .strip = options.shaderc_optimize != .Debug,
+                .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
             }),
             .use_llvm = true,
@@ -516,7 +509,7 @@ pub fn build(b: *std.Build) !void {
             .root_module = b.createModule(.{
                 .target = target,
                 .optimize = options.shaderc_optimize,
-                .strip = options.shaderc_optimize != .Debug,
+                .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
             }),
             .use_llvm = true,
@@ -554,12 +547,12 @@ pub fn build(b: *std.Build) !void {
     }
 }
 
-fn bxInclude(b: *std.Build, step: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
+fn bxInclude(b: *std.Build, step: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) void {
     step.root_module.addCMacro("__STDC_LIMIT_MACROS", "1");
     step.root_module.addCMacro("__STDC_FORMAT_MACROS", "1");
     step.root_module.addCMacro("__STDC_CONSTANT_MACROS", "1");
 
-    step.root_module.addCMacro("BX_CONFIG_DEBUG", if (optimize == .Debug) "1" else "0");
+    step.root_module.addCMacro("BX_CONFIG_DEBUG", if (optimize == .debug) "1" else "0");
 
     switch (target.result.os.tag) {
         .freebsd => step.root_module.addIncludePath(b.path("libs/bx/include/compat/freebsd")),
