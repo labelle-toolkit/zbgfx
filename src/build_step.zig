@@ -34,7 +34,15 @@ pub fn callShaderc(
     install_shaderc_step: *std.Build.Step,
     options: BuildShaderOptions,
 ) !BuildShaderC {
-    var shaderc_cmd = b.addSystemCommand(&.{b.getInstallPath(.bin, "shaderc")});
+    // shaderc is run from the install prefix (next to the dxcompiler/dxil
+    // libraries `installShaderc` copies there). The install location is only
+    // known at make time, so refer to it through the `install_bin` base
+    // instead of a configure-time string.
+    const shaderc_exe: std.Build.LazyPath = .{ .relative = .{
+        .base = .install_bin,
+        .sub_path = if (b.graph.host.result.os.tag == .windows) "shaderc.exe" else "shaderc",
+    } };
+    var shaderc_cmd = b.addRunFile(shaderc_exe);
     shaderc_cmd.expectStdOutEqual("");
 
     shaderc_cmd.step.dependOn(install_shaderc_step);
@@ -49,13 +57,13 @@ pub fn callShaderc(
 
     for (options.includes) |include| {
         shaderc_cmd.addArg("-i");
-        shaderc_cmd.addDirectoryArg(include);
+        shaderc_cmd.addDirectoryArg2(include, .{});
     }
 
     shaderc_cmd.addArg("-f");
-    shaderc_cmd.addFileArg(options.input);
+    shaderc_cmd.addFileArg2(options.input, .{});
     shaderc_cmd.addArg("-o");
-    const compiled_shader = shaderc_cmd.addOutputFileArg("shader.bin");
+    const compiled_shader = shaderc_cmd.addOutputFileArg2("shader.bin", .{});
 
     return .{ .cmd = shaderc_cmd, .output = compiled_shader };
 }
@@ -67,7 +75,7 @@ pub fn combineShaderPartsStep(
     parts: [][]const u8,
 ) std.Build.LazyPath {
     const run = b.addRunArtifact(combine_shader_parts);
-    const final = run.addOutputFileArg(output_name);
+    const final = run.addOutputFileArg2(output_name, .{});
     run.addArgs(parts);
     return final;
 }
@@ -79,7 +87,7 @@ pub fn combineShadersStep(
     parts: [][]const u8,
 ) std.Build.LazyPath {
     const run = b.addRunArtifact(combine_shaders);
-    const final = run.addOutputFileArg(output_name);
+    const final = run.addOutputFileArg2(output_name, .{});
     run.addArgs(parts);
     return final;
 }
@@ -249,8 +257,7 @@ pub fn compileShader(
         try parts.append(b.allocator, part_name);
     }
 
-    const basename = try std.fmt.allocPrint(b.allocator, "{s}.zig", .{input.name});
-    defer b.allocator.free(basename);
+    const basename = b.fmt("{s}.zig", .{input.name});
 
     const combine_step = combineShaderPartsStep(
         b,

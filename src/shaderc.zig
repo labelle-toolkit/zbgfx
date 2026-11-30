@@ -250,8 +250,9 @@ pub fn shadercFromExePath(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
 
     const path = try std.fs.path.join(allocator, &.{ exe_dir, "shaderc" });
 
-    if (builtin.os.tag == .windows) {
-        return try std.fmt.allocPrint(allocator, "{s}.exe", .{path});
+    if (builtin.target.os.tag == .windows) {
+        defer allocator.free(path);
+        return try allocator.print("{s}.exe", .{path});
     }
 
     return path;
@@ -293,7 +294,7 @@ pub fn compileShader(
     varying_f.close(io);
     defer std.Io.Dir.deleteFileAbsolute(io, varying_file_path) catch undefined;
 
-    const use_file_output = builtin.os.tag == .windows; // FIXME: Problem only on windows. Load shader in bgfx failed.
+    const use_file_output = builtin.target.os.tag == .windows; // FIXME: Problem only on windows. Load shader in bgfx failed.
 
     // Create shader output path
     var out_file_path: ?[]u8 = null;
