@@ -58,6 +58,9 @@ Zig binding is licensed by [WTFPL](LICENSE)
 
 Minimal is `0.17.1`. But you know try your version and believe.
 
+Since `v0.13.0` Zig 0.16 is no longer supported; the last Zig 0.16 line
+(`v0.12.x`) stays on the `zig-0.16` branch.
+
 ## Bgfx version
 
 - [BX](https://github.com/bkaradzic/bx/compare/cac72f6cfa0893393ea12692ebfacb4495f8c826...master)
