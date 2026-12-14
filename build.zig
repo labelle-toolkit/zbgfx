@@ -14,6 +14,13 @@ pub fn build(b: *std.Build) !void {
         .shared = b.option(bool, "shared", "Build as shared library.") orelse false,
         .imgui_include = b.option(std.Build.LazyPath, "imgui_include", "Path to imgui (need for imgui bgfx backend)"),
         .multithread = b.option(bool, "multithread", "Compile with BGFX_CONFIG_MULTITHREADED") orelse true,
+        // bgfx's native hardware video decoder (API 146+). Backends exist only
+        // for D3D11/D3D12/Metal/Vulkan; there is NO OpenGL/GLES backend and
+        // none for wasm, so a consumer whose Android and web targets run GLES
+        // gets nothing from it while still paying its link dependencies
+        // (VideoToolbox + CoreMedia + CoreVideo on Apple). Default OFF; opt in
+        // per project.
+        .video = b.option(bool, "video", "Compile bgfx's native video decoder (BGFX_CONFIG_VIDEO)") orelse false,
         .with_shaderc = b.option(bool, "with_shaderc", "Compile with shaderc executable") orelse true,
         .shaderc_optimize = b.option(std.builtin.OptimizeMode, "shaderc_optimize", "Shaderc optimize mode") orelse .fast,
         .with_sync = b.option(bool, "with_sync", "Enable bgfx src sync tool") orelse false,
@@ -167,6 +174,7 @@ pub fn build(b: *std.Build) !void {
     bgfx.root_module.linkLibrary(bimg);
 
     bgfx.root_module.addCMacro("BGFX_CONFIG_MULTITHREADED", if (options.multithread) "1" else "0");
+    bgfx.root_module.addCMacro("BGFX_CONFIG_VIDEO", if (options.video) "1" else "0");
 
     bgfx.root_module.addIncludePath(b.path("includes"));
 
@@ -178,9 +186,15 @@ pub fn build(b: *std.Build) !void {
         bgfx.root_module.linkFramework("QuartzCore", .{ .needed = true });
         bgfx.root_module.linkFramework("Metal", .{ .needed = true });
         bgfx.root_module.linkFramework("MetalKit", .{ .needed = true });
-        bgfx.root_module.linkFramework("VideoToolbox", .{ .weak = true });
-        bgfx.root_module.linkFramework("CoreMedia", .{ .weak = true });
-        bgfx.root_module.linkFramework("CoreVideo", .{ .weak = true });
+        // Only the native video decoder needs these, and it is off by default
+        // (see the `video` option): video_mtl.cpp drives VideoToolbox over
+        // CoreMedia sample buffers and calls CVMetalTextureCache* /
+        // CVPixelBuffer* directly.
+        if (options.video) {
+            bgfx.root_module.linkFramework("VideoToolbox", .{ .weak = true });
+            bgfx.root_module.linkFramework("CoreMedia", .{ .weak = true });
+            bgfx.root_module.linkFramework("CoreVideo", .{ .weak = true });
+        }
     }
 
     bgfx.root_module.addCSourceFiles(.{
