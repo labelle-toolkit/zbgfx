@@ -24,8 +24,16 @@ BIN = vs_debugfont.bin.h \
 	  cs_mipgen_oddy.bin.h \
 	  cs_mipgen_oddxy.bin.h \
 	  cs_yuv_to_rgb.bin.h \
+	  cs_yuv_to_rgb_float.bin.h \
 	  cs_blit_texture_to_buffer.bin.h \
 	  cs_blit_buffer_to_texture.bin.h \
+	  cs_blit_texture_to_buffer_uint.bin.h \
+	  cs_blit_buffer_to_texture_uint.bin.h \
+	  vs_resolve_depth.bin.h \
+	  fs_resolve_depth.bin.h \
+	  fs_resolve_depth_array.bin.h \
+	  fs_resolve_color.bin.h \
+	  fs_upload_depth.bin.h \
 
 .PHONY: all
 all: $(BIN)
@@ -115,7 +123,10 @@ cs_mipgen_oddy.bin.h : cs_mipgen_oddy.sc cs_mipgen.sh
 cs_mipgen_oddxy.bin.h : cs_mipgen_oddxy.sc cs_mipgen.sh
 	$(call shader-embedded-compute)
 
-cs_yuv_to_rgb.bin.h : cs_yuv_to_rgb.sc
+cs_yuv_to_rgb.bin.h : cs_yuv_to_rgb.sc cs_yuv_to_rgb.sh
+	$(call shader-embedded-compute)
+
+cs_yuv_to_rgb_float.bin.h : cs_yuv_to_rgb_float.sc cs_yuv_to_rgb.sh
 	$(call shader-embedded-compute)
 
 cs_blit_texture_to_buffer.bin.h : cs_blit_texture_to_buffer.sc
@@ -123,6 +134,27 @@ cs_blit_texture_to_buffer.bin.h : cs_blit_texture_to_buffer.sc
 
 cs_blit_buffer_to_texture.bin.h : cs_blit_buffer_to_texture.sc
 	$(call shader-embedded-compute)
+
+cs_blit_texture_to_buffer_uint.bin.h : cs_blit_texture_to_buffer_uint.sc
+	$(call shader-embedded-compute)
+
+cs_blit_buffer_to_texture_uint.bin.h : cs_blit_buffer_to_texture_uint.sc
+	$(call shader-embedded-compute)
+
+vs_resolve_depth.bin.h : vs_resolve_depth.sc
+	$(call shader-embedded, v)
+
+fs_resolve_depth.bin.h : fs_resolve_depth.sc
+	$(call shader-embedded, f)
+
+fs_resolve_depth_array.bin.h : fs_resolve_depth_array.sc
+	$(call shader-embedded, f)
+
+fs_resolve_color.bin.h : fs_resolve_color.sc
+	$(call shader-embedded, f)
+
+fs_upload_depth.bin.h : fs_upload_depth.sc
+	$(call shader-embedded, f)
 
 .PHONY: clean
 clean:

@@ -77,10 +77,11 @@
 #		include <immintrin.h> // FMA3
 #	endif // BX_CPU_X86
 #	if BX_COMPILER_MSVC
-// With /arch:AVX2 MSVC compiles fmaf to a single vfmadd213ss (no CRT call and,
-// unlike _mm_fmadd_ss, no zeroing of the upper lanes); the CRT's own
-// declaration is compatible with this one. On ARM64 it compiles to fmadd.
-extern "C" float fmaf(float, float, float);
+#		if defined(_DLL)
+extern "C" __declspec(dllimport) float __cdecl fmaf(float, float, float);
+#		else
+extern "C" float __cdecl fmaf(float, float, float);
+#		endif // defined(_DLL)
 #		pragma intrinsic(fmaf)
 #	endif // BX_COMPILER_MSVC
 #endif // BX_CONFIG_FMA
@@ -94,7 +95,7 @@ extern "C" float fmaf(float, float, float);
 #	include <xmmintrin.h>
 #	undef  BX_SIMD_SSE
 #	define BX_SIMD_SSE 1
-#elif defined(__ARM_NEON__) || defined(__ARM_NEON)
+#elif defined(__ARM_NEON__) || defined(__ARM_NEON) || (BX_COMPILER_MSVC && BX_CPU_ARM && BX_ARCH_64BIT)
 #	include <arm_neon.h>
 #	undef  BX_SIMD_NEON
 #	define BX_SIMD_NEON 1
@@ -144,7 +145,6 @@ namespace bx
 	BX_ALIGN_DECL(4,  struct) simd32_ref_t  { uint32_t u32; };
 	BX_ALIGN_DECL(8,  struct) simd64_ref_t  { uint64_t u64; };
 	BX_ALIGN_DECL(16, struct) simd128_ref_t { uint32_t u32[4]; };
-	BX_ALIGN_DECL(32, struct) simd256_ref_t { simd128_ref_t lo; simd128_ref_t hi; };
 
 #if BX_SIMD_SSE
 	typedef simd128_sse_t  simd128_t;
@@ -156,6 +156,8 @@ namespace bx
 	typedef simd128_ref_t  simd128_t;
 #endif // BX_SIMD_*
 
+	BX_ALIGN_DECL(32, struct) simd256_ref_t { simd128_t lo; simd128_t hi; };
+
 #if BX_SIMD_AVX
 	typedef simd256_avx_t  simd256_t;
 #else
@@ -164,6 +166,9 @@ namespace bx
 
 	typedef simd32_ref_t   simd32_t;
 	typedef simd64_ref_t   simd64_t;
+
+	constexpr bool kSimdSupported = 0 != BX_SIMD_SUPPORTED;
+	constexpr bool kFmaSupported  = 0 != BX_CONFIG_FMA;
 
 	// These deduce register width from the type parameter. Call with
 	// simd128_t for 128-bit, simd256_t for 256-bit, etc.
@@ -263,6 +268,39 @@ namespace bx
 	///
 	template<typename Ty>
 	int simd_x8_signbitsmask(Ty _a);
+
+	/// Test if any 8-bit lane sign bit is set.
+	///
+	/// @param[in] _a Input register.
+	///
+	/// @returns True if any 8-bit lane has sign bit set.
+	///
+	/// @remark Widths: simd32, simd64, simd128, simd256.
+	///
+	template<typename Ty>
+	bool simd_x8_signbits_any(Ty _a);
+
+	/// Find the first 8-bit lane with sign bit set.
+	///
+	/// @param[in] _a Input register.
+	///
+	/// @returns Lane index, or the number of lanes when no sign bit is set.
+	///
+	/// @remark Widths: simd32, simd64, simd128, simd256.
+	///
+	template<typename Ty>
+	int32_t simd_x8_signbits_first(Ty _a);
+
+	/// Find the last 8-bit lane with sign bit set.
+	///
+	/// @param[in] _a Input register.
+	///
+	/// @returns Lane index, or -1 when no sign bit is set.
+	///
+	/// @remark Widths: simd32, simd64, simd128, simd256.
+	///
+	template<typename Ty>
+	int32_t simd_x8_signbits_last(Ty _a);
 
 	/// Per-byte shuffle within each 16-byte lane (single-source).
 	///
@@ -403,6 +441,18 @@ namespace bx
 	template<typename Ty>
 	Ty simd_u8_satadd(Ty _a, Ty _b);
 
+	/// Per-lane i8 compare equal. Lanes set to all-ones if equal.
+	///
+	/// @param[in] _a First operand.
+	/// @param[in] _b Second operand.
+	///
+	/// @returns Per-lane comparison mask.
+	///
+	/// @remark Widths: simd32, simd64, simd128, simd256.
+	///
+	template<typename Ty>
+	Ty simd_i8_cmpeq(Ty _a, Ty _b);
+
 	/// Per-lane unsigned 8-bit saturating subtract: `max(_a - _b, 0)`.
 	///
 	/// @param[in] _a Minuend.
@@ -542,6 +592,17 @@ namespace bx
 	///
 	template<typename Ty>
 	Ty simd_f32_sqrt(Ty _a);
+
+	/// Lowest lane f32 square root: `sqrt(_a.x)`.
+	///
+	/// @param[in] _a Input register.
+	///
+	/// @returns Square root in the lowest lane, other lanes are unspecified.
+	///
+	/// @remark Widths: simd128.
+	///
+	template<typename Ty>
+	Ty simd_f32_sqrt1(Ty _a);
 
 	/// Per-lane f32 reciprocal square root: `1/sqrt(_a)`.
 	///
@@ -1144,6 +1205,17 @@ namespace bx
 	///
 	template<typename Ty>
 	Ty simd_f64_sqrt(Ty _a);
+
+	/// Lowest lane f64 square root: `sqrt(_a.x)`.
+	///
+	/// @param[in] _a Input register.
+	///
+	/// @returns Square root in the lowest lane, other lanes are unspecified.
+	///
+	/// @remark Widths: simd128.
+	///
+	template<typename Ty>
+	Ty simd_f64_sqrt1(Ty _a);
 
 	/// Per-lane f64 reciprocal square root: `1/sqrt(_a)`.
 	///

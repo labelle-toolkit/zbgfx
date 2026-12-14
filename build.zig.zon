@@ -1,8 +1,8 @@
 .{
     .name = .zbgfx,
     .fingerprint = 0xc48ed871c4086e4a,
-    .version = "0.13.0",
-    .minimum_zig_version = "0.17.1",
+    .version = "0.31.0",
+    .minimum_zig_version = "0.17.0",
     .paths = .{
         "includes",
         "libs",
@@ -13,5 +13,21 @@
         "build.zig.zon",
     },
 
-    .dependencies = .{},
+    .dependencies = .{
+        // .bx = .{
+        //     .url = "https://github.com/bkaradzic/bx/archive/9b0c873cd435f85b6708d10dab83adc648b87637.tar.gz",
+        //     .hash = "N-V-__8AAAz5bwBFHSvvyxjzkcfzRZINgNFgOzYDyiR5ITZB",
+        //     .lazy = true,
+        // },
+        // .bimg = .{
+        //     .url = "https://github.com/bkaradzic/bimg/archive/8ac8ecf85671fb4923bf8e4ca53c1af38563298a.tar.gz",
+        //     .hash = "N-V-__8AABnfgQAaxJixAUiarzIyJJXksfpeAIFjYyXlwFpw",
+        //     .lazy = true,
+        // },
+        // .bgfx = .{
+        //     .url = "https://github.com/bkaradzic/bgfx/archive/a84e4ddbd280976537944d55f3d77d6bf17fc6ef.tar.gz",
+        //     .hash = "N-V-__8AAJLEpQ8gc9_nCXjJDrCeHQOZgvMi12ZSfywYkWFt",
+        //     .lazy = true,
+        // },
+    },
 }

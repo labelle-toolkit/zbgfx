@@ -83,7 +83,7 @@ var last_d = zglfw.Action.release;
 var old_flags = bgfx.ResetFlags_None;
 var old_size = [2]i32{ WIDTH, HEIGHT };
 
-pub fn main() anyerror!u8 {
+pub fn main(init: std.process.Init) anyerror!u8 {
     //
     // Init zglfw
     //
@@ -114,9 +114,8 @@ pub fn main() anyerror!u8 {
     bgfx_init.swapChain.ndt = null;
     bgfx_init.debug = true;
 
-    // TODO: read note in zbgfx.callbacks.ZigAllocator
-    //bgfx_alloc = zbgfx.callbacks.ZigAllocator.init(&_allocator);
-    //bgfx_init.allocator = &bgfx_alloc;
+    bgfx_alloc = zbgfx.callbacks.ZigAllocator.init(&init.gpa);
+    bgfx_init.allocator = &bgfx_alloc;
 
     bgfx_init.callback = &bgfx_clbs;
 
@@ -225,9 +224,9 @@ pub fn main() anyerror!u8 {
         // Show debug
         //
         if (debug) {
-            bgfx.setDebug(bgfx.DebugFlags_Stats, .{ .idx = std.math.maxInt(u16) }, 0);
+            bgfx.setDebug(bgfx.DebugFlags_Stats, .{ .idx = std.math.maxInt(c_ushort) }, 0);
         } else {
-            bgfx.setDebug(bgfx.DebugFlags_None, .{ .idx = std.math.maxInt(u16) }, 0);
+            bgfx.setDebug(bgfx.DebugFlags_None, .{ .idx = std.math.maxInt(c_ushort) }, 0);
         }
 
         //
@@ -246,6 +245,7 @@ pub fn main() anyerror!u8 {
             var swap_chain = bgfx_init.swapChain;
             swap_chain.width = @intCast(size[0]);
             swap_chain.height = @intCast(size[1]);
+
             bgfx.reset(reset_flags, &swap_chain);
             old_size = size;
             old_flags = reset_flags;

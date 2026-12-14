@@ -11,6 +11,14 @@ pub fn installShaderc(b: *std.Build, zbgfx_dep: *std.Build.Dependency) !*std.Bui
 
     install_deps.step.dependOn(&install_shaderc.step);
 
+    var install_wine_deps = b.addInstallDirectory(.{
+        .install_dir = .{ .custom = "windows" },
+        .install_subdir = "",
+        .source_dir = zbgfx_dep.namedWriteFiles("shaderc_wine").getDirectory(),
+    });
+    install_wine_deps.step.dependOn(&install_shaderc.step);
+    install_deps.step.dependOn(&install_wine_deps.step);
+
     return &install_deps.step;
 }
 
@@ -28,21 +36,13 @@ pub const BuildShaderOptions = struct {
     profile: shader.Profile,
     optimize: ?shader.Optimize,
 };
-
 pub fn callShaderc(
     b: *std.Build,
     install_shaderc_step: *std.Build.Step,
     options: BuildShaderOptions,
 ) !BuildShaderC {
-    // shaderc is run from the install prefix (next to the dxcompiler/dxil
-    // libraries `installShaderc` copies there). The install location is only
-    // known at make time, so refer to it through the `install_bin` base
-    // instead of a configure-time string.
-    const shaderc_exe: std.Build.LazyPath = .{ .relative = .{
-        .base = .install_bin,
-        .sub_path = if (b.graph.host.result.os.tag == .windows) "shaderc.exe" else "shaderc",
-    } };
-    var shaderc_cmd = b.addRunFile(shaderc_exe);
+    const install_dir = "zig-out/bin/"; // FIXME: HATE THIS SOLUTION =(
+    var shaderc_cmd = b.addSystemCommand(&.{if (b.graph.host.result.os.tag == .windows) install_dir ++ "shaderc.exe" else install_dir ++ "shaderc"});
     shaderc_cmd.expectStdOutEqual("");
 
     shaderc_cmd.step.dependOn(install_shaderc_step);
@@ -57,13 +57,13 @@ pub fn callShaderc(
 
     for (options.includes) |include| {
         shaderc_cmd.addArg("-i");
-        shaderc_cmd.addDirectoryArg2(include, .{});
+        shaderc_cmd.addDirectoryArg(include);
     }
 
     shaderc_cmd.addArg("-f");
-    shaderc_cmd.addFileArg2(options.input, .{});
+    shaderc_cmd.addFileArg(options.input);
     shaderc_cmd.addArg("-o");
-    const compiled_shader = shaderc_cmd.addOutputFileArg2("shader.bin", .{});
+    const compiled_shader = shaderc_cmd.addOutputFileArg("shader.bin");
 
     return .{ .cmd = shaderc_cmd, .output = compiled_shader };
 }
@@ -75,7 +75,7 @@ pub fn combineShaderPartsStep(
     parts: [][]const u8,
 ) std.Build.LazyPath {
     const run = b.addRunArtifact(combine_shader_parts);
-    const final = run.addOutputFileArg2(output_name, .{});
+    const final = run.addOutputFileArg(output_name);
     run.addArgs(parts);
     return final;
 }
@@ -87,7 +87,7 @@ pub fn combineShadersStep(
     parts: [][]const u8,
 ) std.Build.LazyPath {
     const run = b.addRunArtifact(combine_shaders);
-    const final = run.addOutputFileArg2(output_name, .{});
+    const final = run.addOutputFileArg(output_name);
     run.addArgs(parts);
     return final;
 }
@@ -103,9 +103,6 @@ pub const ShaderInput = struct {
     shaderType: shader.ShaderType,
     path: std.Build.LazyPath,
     parts: []const PartDef = &.{
-        // bgfx API 161 strips shaderc's #version and prepends GLSL 430 / ESSL
-        // 300 (310 for compute) at load, so the legacy 120 / 100 dialects no
-        // longer run — and shaderc itself rejects GLSL profiles below 330.
         .{ .profile = .glsl_330, .platform = .linux },
         .{ .profile = .es_300, .platform = .android },
         .{ .profile = .spirv, .platform = .linux },
@@ -120,6 +117,7 @@ pub fn compileShaders(
     target: std.Build.ResolvedTarget,
     install_shaderc_step: *std.Build.Step,
     zbgfx_dep: *std.Build.Dependency,
+    zbgfx_module: *std.Build.Module,
     includes: []const std.Build.LazyPath,
     shaders: []const ShaderInput,
 ) !*std.Build.Module {
@@ -136,6 +134,7 @@ pub fn compileShaders(
             target,
             install_shaderc_step,
             zbgfx_dep,
+            zbgfx_module,
             includes,
             sh,
         );
@@ -157,7 +156,6 @@ pub fn compileShaders(
 
 pub fn profileToPartName(profile: shader.Profile) []const u8 {
     return switch (profile) {
-        .es_100,
         .es_300,
         .es_310,
         .es_320,
@@ -165,7 +163,7 @@ pub fn profileToPartName(profile: shader.Profile) []const u8 {
 
         .s_4_0,
         .s_5_0,
-        => "dx11",
+        => "dxbc",
 
         .s_6_0,
         .s_6_1,
@@ -180,9 +178,6 @@ pub fn profileToPartName(profile: shader.Profile) []const u8 {
         => "dxil",
 
         .metal,
-        .metal10_10,
-        .metal11_10,
-        .metal12_10,
         .metal20_11,
         .metal21_11,
         .metal22_11,
@@ -202,10 +197,6 @@ pub fn profileToPartName(profile: shader.Profile) []const u8 {
         .spirv16_13,
         => "spv",
 
-        .glsl_120,
-        .glsl_130,
-        .glsl_140,
-        .glsl_150,
         .glsl_330,
         .glsl_400,
         .glsl_410,
@@ -222,11 +213,11 @@ pub fn compileShader(
     target: std.Build.ResolvedTarget,
     install_shaderc_step: *std.Build.Step,
     zbgfx_dep: *std.Build.Dependency,
+    zbgfx_module: *std.Build.Module,
     includes: []const std.Build.LazyPath,
     input: ShaderInput,
 ) !*std.Build.Module {
     const combine_shader_parts = zbgfx_dep.artifact("combine_shader_parts");
-    const zbgfx_module = zbgfx_dep.module("zbgfx");
 
     var shaders = std.ArrayList(std.Build.LazyPath).empty;
     defer shaders.deinit(b.allocator);
@@ -257,7 +248,8 @@ pub fn compileShader(
         try parts.append(b.allocator, part_name);
     }
 
-    const basename = b.fmt("{s}.zig", .{input.name});
+    const basename = try std.fmt.allocPrint(b.allocator, "{s}.zig", .{input.name});
+    defer b.allocator.free(basename);
 
     const combine_step = combineShaderPartsStep(
         b,

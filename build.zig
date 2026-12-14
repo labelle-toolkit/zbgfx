@@ -6,6 +6,9 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    // Host-side unit tests for the Vulkan surface pre-rotation math
+    // (libs/bgfx/src/surface_rotation_vk.h): coordinates, projection,
+    // readback and depth-layout fallback. No GPU needed.
     const rotation_tests = b.addExecutable(.{
         .name = "vulkan-surface-rotation-tests",
         .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
@@ -22,14 +25,11 @@ pub fn build(b: *std.Build) !void {
     //
 
     // wasm32-emscripten (WebGL) support. Everything guarded by `is_emscripten`
-    // is inert on every native target, so native builds are byte-for-byte
-    // unchanged.
+    // is inert on every native target, so native builds are unchanged.
     const is_emscripten = target.result.os.tag == .emscripten;
 
     // Path to the emscripten sysroot's `include` directory, e.g.
     //   <emsdk>/upstream/emscripten/cache/sysroot/include
-    // or, on a homebrew install:
-    //   /opt/homebrew/Cellar/emscripten/<ver>/libexec/cache/sysroot/include
     // bgfx/bx/bimg are C++ and need emscripten's libc/libc++ and EGL/GLES
     // headers, which the Zig toolchain does not ship for wasm32-emscripten.
     // Only consulted for emscripten targets; ignored otherwise.
@@ -43,17 +43,18 @@ pub fn build(b: *std.Build) !void {
         // wasm regardless of the flag's value.
         .multithread = (b.option(bool, "multithread", "Compile with BGFX_CONFIG_MULTITHREADED") orelse true) and !is_emscripten,
         // bgfx's native hardware video decoder (API 146+). Backends exist only
-        // for D3D11/D3D12/Metal/Vulkan — there is NO OpenGL/GLES backend and
-        // none for wasm — so a consumer whose Android and web targets run GLES
+        // for D3D11/D3D12/Metal/Vulkan; there is NO OpenGL/GLES backend and
+        // none for wasm, so a consumer whose Android and web targets run GLES
         // gets nothing from it while still paying its link dependencies
-        // (VideoToolbox + CoreMedia on Apple). Default OFF; opt in per project.
+        // (VideoToolbox + CoreMedia + CoreVideo on Apple). Default OFF; opt in
+        // per project.
         .video = b.option(bool, "video", "Compile bgfx's native video decoder (BGFX_CONFIG_VIDEO)") orelse false,
         // shaderc is a host-side codegen tool that pulls in a large native
         // toolchain (glslang, spirv-tools, ...); it cannot be built for wasm.
-        // Default it off for emscripten (can still be forced on to build a
-        // separate host shaderc).
+        // Default it off for emscripten (it can still be forced on).
         .with_shaderc = b.option(bool, "with_shaderc", "Compile with shaderc executable") orelse !is_emscripten,
-        .shaderc_optimize = b.option(std.lang.Optimize, "shaderc_optimize", "Shaderc optimize mode") orelse .fast,
+        .shaderc_optimize = b.option(std.builtin.OptimizeMode, "shaderc_optimize", "Shaderc optimize mode") orelse .fast,
+        .with_sync = b.option(bool, "with_sync", "Enable bgfx src sync tool") orelse false,
     };
 
     // Adds the emscripten sysroot include path to a compile step and aliases
@@ -64,16 +65,14 @@ pub fn build(b: *std.Build) !void {
             if (sysroot) |s| {
                 step.root_module.addSystemIncludePath(s);
             }
-            // bx version-macro drift (arguably an upstream bug in bkaradzic/bx):
-            // bx's `include/bx/platform.h` computes BX_PLATFORM_EMSCRIPTEN from
-            // the UPPERCASE macros __EMSCRIPTEN_MAJOR__/_MINOR__/_TINY__, but
-            // modern emscripten's <emscripten/version.h> only defines the
-            // lowercase spelling (__EMSCRIPTEN_major__ etc.). With the uppercase
-            // names undefined they expand to 0, so BX_PLATFORM_EMSCRIPTEN == 0
-            // and bx falls through to its POSIX/pthread path -> it mis-detects
-            // the platform and enables threading, which then fails to compile.
-            // Aliasing uppercase -> lowercase restores correct platform + version
-            // detection. Applied only on emscripten so native bx is untouched.
+            // bx version-macro drift: bx's `include/bx/platform.h` computes
+            // BX_PLATFORM_EMSCRIPTEN from the UPPERCASE macros
+            // __EMSCRIPTEN_MAJOR__/_MINOR__/_TINY__, but modern emscripten's
+            // <emscripten/version.h> only defines the lowercase spelling
+            // (__EMSCRIPTEN_major__ etc.). With the uppercase names undefined
+            // they expand to 0, bx falls through to its POSIX/pthread path and
+            // enables threading, which then fails to compile. Aliasing
+            // uppercase -> lowercase restores platform + version detection.
             step.root_module.addCMacro("__EMSCRIPTEN_MAJOR__", "__EMSCRIPTEN_major__");
             step.root_module.addCMacro("__EMSCRIPTEN_MINOR__", "__EMSCRIPTEN_minor__");
             step.root_module.addCMacro("__EMSCRIPTEN_TINY__", "__EMSCRIPTEN_tiny__");
@@ -97,28 +96,31 @@ pub fn build(b: *std.Build) !void {
         "-Wno-error=date-time",
         "-Wno-error=unused-command-line-argument",
         "-Wno-nan-infinity-disabled",
-        // Zig injects -Werror=date-time for reproducible builds, but bx.cpp uses
+        // "-Wno-address-of-temporary",
+        // Zig injects -Werror=date-time for reproducible builds, but bx uses
         // __DATE__/__TIME__. Disable the diagnostic entirely (not just the
         // -Werror promotion) so the warning does not abort the wasm build.
         "-Wno-date-time",
     };
-    const cxx_options = common_options ++ [_][]const u8{"-std=c++20"};
+    const cxx_options = common_options ++ [_][]const u8{
+        "-std=c++20",
+    };
     const c_options = common_options ++ [_][]const u8{};
 
-    // Upstream bx raised its x86 minimum spec to SSE4.2 (bgfx API 161 era):
-    // `simd_t.h` now includes <smmintrin.h> with the comment "SSE4.1 minspec
-    // is SSE4.2 so always available" and dropped the old `#if defined(__SSE4_1__)`
-    // guard. Zig's BASELINE x86_64 has SSE2 but not SSE4.1, so the intrinsics
-    // (`_mm_blendv_ps`, `__builtin_ia32_roundps`) fail to compile.
+    // Upstream bx raised its x86 minimum spec to SSE4.2: `simd_t.h` includes
+    // <smmintrin.h> unconditionally ("SSE4.1 minspec is SSE4.2 so always
+    // available"). Zig's BASELINE x86_64 has SSE2 but not SSE4.1, so the
+    // intrinsics (`_mm_blendv_ps`, `__builtin_ia32_roundps`, ...) fail to
+    // compile for any `-Dtarget=x86_64-...` cross build (native builds on a
+    // modern host get SSE4.2 from `-mcpu=native` and are unaffected).
     //
     // This must be a TARGET FEATURE, not a `-msse4.2` C flag: Zig compiles C
-    // against its own resolved target feature set and the raw flag is ignored,
-    // which is exactly what the first attempt at this hit. Adding the feature
-    // to the query and re-resolving is what actually reaches clang.
+    // against its own resolved target feature set and ignores the raw flag.
+    // Adding the feature to the query and re-resolving is what reaches clang.
     //
-    // Only the vendored C/C++ libraries need it, and only on x86 — ARM and
-    // wasm resolve unchanged. The practical floor is Nehalem (2008).
-    // labelle-bgfx#119.
+    // Only the C/C++ code that includes bx needs it (bx, bimg, bgfx, and
+    // shaderc with its own bx copy), and only on x86; ARM and wasm resolve
+    // unchanged. The practical floor is Nehalem (2008).
     const c_target = blk: {
         switch (target.result.cpu.arch) {
             .x86, .x86_64 => {},
@@ -134,9 +136,10 @@ pub fn build(b: *std.Build) !void {
     //
     // These are host-side codegen tools invoked during the build, so they must
     // target the host, not the (possibly wasm) output target. For a native
-    // (host == target) build this resolves to the exact same target/linker as
-    // before, so native output is unchanged; it only matters when the output
-    // target differs from the host (e.g. wasm32-emscripten).
+    // (host == target) build this resolves to the same target/linker as
+    // before; it only matters when the output target differs from the host
+    // (e.g. wasm32-emscripten).
+    const host_use_lld = !b.graph.host.result.os.tag.isDarwin();
     const combine_shader_parts = b.addExecutable(.{
         .name = "combine_shader_parts",
         .root_module = b.createModule(.{
@@ -145,7 +148,7 @@ pub fn build(b: *std.Build) !void {
             .optimize = optimize,
         }),
         .use_llvm = true,
-        .use_lld = !b.graph.host.result.os.tag.isDarwin(),
+        .use_lld = host_use_lld,
     });
     b.installArtifact(combine_shader_parts);
 
@@ -157,7 +160,7 @@ pub fn build(b: *std.Build) !void {
             .optimize = optimize,
         }),
         .use_llvm = true,
-        .use_lld = !b.graph.host.result.os.tag.isDarwin(),
+        .use_lld = host_use_lld,
     });
     b.installArtifact(combine_shaders);
 
@@ -170,7 +173,6 @@ pub fn build(b: *std.Build) !void {
         .root_module = b.createModule(.{
             .target = c_target,
             .optimize = optimize,
-            .link_libc = true,
             .link_libcpp = true,
         }),
         .use_llvm = true,
@@ -203,19 +205,12 @@ pub fn build(b: *std.Build) !void {
     // vendored ARM astc-encoder's ParallelManager (std::mutex / std::thread /
     // std::condition_variable) does not compile. A WebGL runtime never CPU
     // transcodes ASTC (the GPU consumes it via WEBGL_compressed_texture_astc),
-    // so we drop the encoder sources on emscripten and instead compile the tiny
+    // so drop the encoder sources on emscripten and compile the tiny
     // `src/em_astcenc_stub.cpp` that provides the six astcenc entry points
-    // bimg's image.cpp / image_encode.cpp reference. Native builds keep the full
-    // encoder unchanged.
+    // bimg's image.cpp references. Native builds keep the full encoder.
     bimg.root_module.addCSourceFiles(.{
         .flags = &cxx_options,
         .files = if (is_emscripten) &bimg_core_files else &bimg_files,
-    });
-    bimg.root_module.addCSourceFiles(.{
-        .flags = &c_options,
-        .files = &[_][]const u8{
-            "libs/bimg/3rdparty/tinyexr/deps/miniz/miniz.c",
-        },
     });
     if (is_emscripten) {
         bimg.root_module.addCSourceFiles(.{
@@ -223,6 +218,12 @@ pub fn build(b: *std.Build) !void {
             .files = &[_][]const u8{"src/em_astcenc_stub.cpp"},
         });
     }
+    bimg.root_module.addCSourceFiles(.{
+        .flags = &c_options,
+        .files = &[_][]const u8{
+            "libs/bimg/3rdparty/tinyexr/deps/miniz/miniz.c",
+        },
+    });
     bxInclude(b, bimg, target, optimize);
     bimgInclude(b, bimg);
     emInclude(bimg, is_emscripten, emsdk_sysroot);
@@ -257,21 +258,21 @@ pub fn build(b: *std.Build) !void {
     bgfx.root_module.addIncludePath(b.path("includes"));
 
     if (target.result.isDarwinLibC()) {
+        bgfx.root_module.addCMacro("INFINITY", "(__builtin_inff())"); // TODO: WHY????
+
         bgfx.root_module.linkFramework("Cocoa", .{ .needed = true });
         bgfx.root_module.linkFramework("IOKit", .{ .needed = true });
         bgfx.root_module.linkFramework("QuartzCore", .{ .needed = true });
         bgfx.root_module.linkFramework("Metal", .{ .needed = true });
         bgfx.root_module.linkFramework("MetalKit", .{ .needed = true });
         // Only the native video decoder needs these, and it is off by default
-        // (see the `video` option): its Metal path drives VideoToolbox over
-        // CoreMedia sample buffers, and linking them unconditionally would make
-        // every consumer pay for a decoder most cannot use — there is no
-        // GLES/wasm backend upstream. labelle-bgfx#119.
+        // (see the `video` option): video_mtl.cpp drives VideoToolbox over
+        // CoreMedia sample buffers and calls CVMetalTextureCache* /
+        // CVPixelBuffer* directly.
         if (options.video) {
-            bgfx.root_module.linkFramework("VideoToolbox", .{ .needed = true });
-            bgfx.root_module.linkFramework("CoreMedia", .{ .needed = true });
-            // video_mtl.cpp calls CVMetalTextureCache* / CVPixelBuffer* directly.
-            bgfx.root_module.linkFramework("CoreVideo", .{ .needed = true });
+            bgfx.root_module.linkFramework("VideoToolbox", .{ .weak = true });
+            bgfx.root_module.linkFramework("CoreMedia", .{ .weak = true });
+            bgfx.root_module.linkFramework("CoreVideo", .{ .weak = true });
         }
     }
 
@@ -303,7 +304,7 @@ pub fn build(b: *std.Build) !void {
     // Bgfx imgui backend
     // TODO: zig based
     //
-    const bgfx_imgui_path = "libs/bgfx/examples/common/imgui/";
+    const bgfx_imgui_path = "libs/imgui/";
     if (options.imgui_include) |include| {
         bgfx.root_module.addIncludePath(include);
         bgfx.root_module.addCSourceFiles(.{
@@ -346,13 +347,32 @@ pub fn build(b: *std.Build) !void {
     // Base steal from https://github.com/Interrupt/zig-bgfx-example/blob/main/build_shader_compiler.zig
     //
     if (options.with_shaderc) {
+        const shaderc_bx = b.addLibrary(.{
+            .linkage = .static,
+            .name = "bx",
+            .root_module = b.createModule(.{
+                .target = c_target,
+                .optimize = options.shaderc_optimize,
+                .link_libcpp = true,
+            }),
+            .use_llvm = true,
+            .use_lld = use_lld,
+        });
+        shaderc_bx.root_module.addCSourceFiles(.{
+            .flags = &cxx_options,
+            .files = &[_][]const u8{
+                "libs/bx/src/amalgamated.cpp",
+            },
+        });
+        bxInclude(b, shaderc_bx, target, options.shaderc_optimize);
+
         //
         // Shaderc executable
         //
         const shaderc = b.addExecutable(.{
             .name = "shaderc",
             .root_module = b.createModule(.{
-                .target = target,
+                .target = c_target,
                 .optimize = options.shaderc_optimize,
                 .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
@@ -365,21 +385,26 @@ pub fn build(b: *std.Build) !void {
 
         const shaderc_wf = b.addNamedWriteFiles("shaderc");
         if (target.result.os.tag == .windows) {
-            _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/d3d4linux.exe"), "d3d4linux.exe");
-            _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/d3dcompiler_47.dll"), "d3dcompiler_47.dll");
             _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/dxcompiler.dll"), "dxcompiler.dll");
             _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/dxil.dll"), "dxil.dll");
         } else if (!target.result.os.tag.isDarwin()) {
             _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/linux/libdxcompiler.so"), "libdxcompiler.so");
             _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/linux/libdxil.so"), "libdxil.so");
+            // Need for wine+shaderc
+            _ = shaderc_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/d3dcompiler_47.dll"), "d3dcompiler_47.dll");
+        }
+
+        const shaderc_wine_wf = b.addNamedWriteFiles("shaderc_wine");
+        if (target.result.os.tag == .linux) {
+            _ = shaderc_wine_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/d3d4linux.exe"), "d3d4linux.exe");
+            _ = shaderc_wine_wf.addCopyFile(b.path("libs/bgfx/tools/bin/windows/d3dcompiler_47.dll"), "d3dcompiler_47.dll");
         }
 
         if (target.result.os.tag.isDarwin()) {
             shaderc.root_module.linkFramework("CoreFoundation", .{ .needed = true });
             shaderc.root_module.linkFramework("Foundation", .{ .needed = true });
         }
-        shaderc.root_module.linkLibrary(bx);
-
+        shaderc.root_module.linkLibrary(shaderc_bx);
         bxInclude(b, shaderc, target, options.shaderc_optimize);
 
         shaderc.root_module.addIncludePath(b.path("libs/bimg/include"));
@@ -403,6 +428,7 @@ pub fn build(b: *std.Build) !void {
             .files = &.{
                 bgfx_path ++ "src/shader.cpp",
                 bgfx_path ++ "src/vertexlayout.cpp",
+                bgfx_path ++ "tools/shaderc/pp.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc_glsl.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc_dxil.cpp",
@@ -410,9 +436,6 @@ pub fn build(b: *std.Build) !void {
                 bgfx_path ++ "tools/shaderc/shaderc_metal.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc_pssl.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc_spirv.cpp",
-                // Upstream replaced 3rdparty/fcpp with an in-tree preprocessor
-                // between bgfx API 142 and 161; shaderc.cpp now includes "pp.h".
-                bgfx_path ++ "tools/shaderc/pp.cpp",
                 bgfx_path ++ "tools/shaderc/shaderc_wgsl.cpp",
             },
             .flags = &cxx_options,
@@ -544,9 +567,36 @@ pub fn build(b: *std.Build) !void {
         shaderc.root_module.linkLibrary(spirv_opt_lib);
         shaderc.root_module.linkLibrary(spirv_cross_lib);
     }
+
+    //
+    // Sync bgfx source and libs.
+    //
+    if (options.with_sync) {
+        const sync_local_step = b.step("sync", "Sync BGFX sources");
+        const copy_tool = b.addExecutable(.{
+            .name = "sync",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/tools/sync.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+
+        const bx_dep = b.lazyDependency("bx", .{});
+        const bimg_dep = b.lazyDependency("bimg", .{});
+        const bgfx_dep = b.lazyDependency("bgfx", .{});
+
+        if (bx_dep != null and bimg_dep != null and bgfx_dep != null) {
+            const copy_run = b.addRunArtifact(copy_tool);
+            copy_run.addDirectoryArg(bx_dep.?.path(""));
+            copy_run.addDirectoryArg(bimg_dep.?.path(""));
+            copy_run.addDirectoryArg(bgfx_dep.?.path(""));
+            sync_local_step.dependOn(&copy_run.step);
+        }
+    }
 }
 
-fn bxInclude(b: *std.Build, step: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) void {
+fn bxInclude(b: *std.Build, step: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
     step.root_module.addCMacro("__STDC_LIMIT_MACROS", "1");
     step.root_module.addCMacro("__STDC_FORMAT_MACROS", "1");
     step.root_module.addCMacro("__STDC_CONSTANT_MACROS", "1");
@@ -604,15 +654,17 @@ const spirv_opt_path = "libs/bgfx/3rdparty/spirv-tools/";
 //
 
 // Core bimg TUs WITHOUT the vendored ARM astc-encoder. Used on emscripten,
-// where the encoder's std::thread/mutex usage will not compile against Zig's
+// where the encoder's std::thread/mutex usage does not compile against Zig's
 // no-threads wasm libc++; the missing astcenc symbols are supplied by
 // src/em_astcenc_stub.cpp. See the bimg build block above.
 const bimg_core_files = .{
     "libs/bimg/src/image.cpp",
+    "libs/bimg/src/image_encode_wic.cpp",
 };
 
 const bimg_files = .{
     "libs/bimg/src/image.cpp",
+    "libs/bimg/src/image_encode_wic.cpp",
     "libs/bimg/3rdparty/astc-encoder/source/astcenc_averages_and_directions.cpp",
     "libs/bimg/3rdparty/astc-encoder/source/astcenc_block_sizes.cpp",
     "libs/bimg/3rdparty/astc-encoder/source/astcenc_color_quantize.cpp",
@@ -647,10 +699,6 @@ const glsl_lang_files = .{
     glslang_path ++ "SPIRV/disassemble.cpp",
     glslang_path ++ "SPIRV/doc.cpp",
     glslang_path ++ "glslang/stub.cpp",
-    // Upstream moved GetDefaultResources() into glslang/ResourceLimits/
-    // (bgfx API 142 -> 161); without these shaderc fails to link.
-    glslang_path ++ "glslang/ResourceLimits/ResourceLimits.cpp",
-    glslang_path ++ "glslang/ResourceLimits/resource_limits_c.cpp",
     glslang_path ++ "glslang/GenericCodeGen/CodeGen.cpp",
     glslang_path ++ "glslang/GenericCodeGen/Link.cpp",
     glslang_path ++ "glslang/HLSL/hlslAttributes.cpp",
@@ -688,6 +736,7 @@ const glsl_lang_files = .{
     glslang_path ++ "glslang/MachineIndependent/preprocessor/PpTokens.cpp",
     glslang_path ++ "glslang/MachineIndependent/propagateNoContraction.cpp",
     glslang_path ++ "glslang/MachineIndependent/reflection.cpp",
+    glslang_path ++ "glslang/ResourceLimits/ResourceLimits.cpp",
 };
 
 const spirv_opt_files = .{
@@ -739,7 +788,6 @@ const spirv_opt_files = .{
     spirv_opt_path ++ "source/opt/control_dependence.cpp",
     spirv_opt_path ++ "source/opt/convert_to_half_pass.cpp",
     spirv_opt_path ++ "source/opt/convert_to_sampled_image_pass.cpp",
-    spirv_opt_path ++ "source/opt/convert_to_untyped.cpp",
     spirv_opt_path ++ "source/opt/copy_prop_arrays.cpp",
     spirv_opt_path ++ "source/opt/dataflow.cpp",
     spirv_opt_path ++ "source/opt/dead_branch_elim_pass.cpp",
@@ -841,6 +889,7 @@ const spirv_opt_files = .{
     spirv_opt_path ++ "source/opt/resolve_binding_conflicts_pass.cpp",
     spirv_opt_path ++ "source/opt/canonicalize_ids_pass.cpp",
     spirv_opt_path ++ "source/opt/legalize_multidim_array_pass.cpp",
+    spirv_opt_path ++ "source/opt/convert_to_untyped.cpp",
 
     spirv_opt_path ++ "source/reduce/change_operand_reduction_opportunity.cpp",
     spirv_opt_path ++ "source/reduce/change_operand_to_undef_reduction_opportunity.cpp",
@@ -895,7 +944,6 @@ const spirv_opt_files = .{
     spirv_opt_path ++ "source/val/validate_decorations.cpp",
     spirv_opt_path ++ "source/val/validate_derivatives.cpp",
     spirv_opt_path ++ "source/val/validate_execution_limitations.cpp",
-    spirv_opt_path ++ "source/val/validate_explicit_layout.cpp",
     spirv_opt_path ++ "source/val/validate_extensions.cpp",
     spirv_opt_path ++ "source/val/validate_function.cpp",
     spirv_opt_path ++ "source/val/validate_id.cpp",
@@ -927,4 +975,5 @@ const spirv_opt_files = .{
     spirv_opt_path ++ "source/val/validate_group.cpp",
     spirv_opt_path ++ "source/val/validate_dot_product.cpp",
     spirv_opt_path ++ "source/val/validate_pipe.cpp",
+    spirv_opt_path ++ "source/val/validate_explicit_layout.cpp",
 };

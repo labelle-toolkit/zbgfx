@@ -17,6 +17,7 @@ namespace bx
 	BX_ALIGN_DECL(16, struct) simd128_i64_ref_t { int64_t  i64[2]; };
 	BX_ALIGN_DECL(16, struct) simd128_u8_ref_t  { uint8_t  u8[16]; };
 	BX_ALIGN_DECL(16, struct) simd128_u16_ref_t { uint16_t u16[8]; };
+	BX_ALIGN_DECL(16, struct) simd128_u32_ref_t { uint32_t u32[4]; };
 	BX_ALIGN_DECL(16, struct) simd128_u64_ref_t { uint64_t u64[2]; };
 
 #if BX_SIMD_LANGEXT
@@ -509,6 +510,12 @@ namespace bx
 	}
 
 	template<>
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f32_sqrt1(simd128_ref_t _a)
+	{
+		return simd128_f32_sqrt<simd128_ref_t>(_a);
+	}
+
+	template<>
 	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f32_rsqrt_est(simd128_ref_t _a)
 	{
 		const simd128_f32_ref_t a = bitCast<simd128_f32_ref_t>(_a);
@@ -672,15 +679,15 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i32_add(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i32_langext_t a      = bitCast<simd128_i32_langext_t>(_a);
-		const simd128_i32_langext_t b      = bitCast<simd128_i32_langext_t>(_b);
-		const simd128_i32_langext_t sum    = a + b;
+		const simd128_u32_langext_t a      = bitCast<simd128_u32_langext_t>(_a);
+		const simd128_u32_langext_t b      = bitCast<simd128_u32_langext_t>(_b);
+		const simd128_u32_langext_t sum    = a + b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(sum);
 		return result;
 #else
-		const simd128_i32_ref_t a = bitCast<simd128_i32_ref_t>(_a);
-		const simd128_i32_ref_t b = bitCast<simd128_i32_ref_t>(_b);
-		const simd128_i32_ref_t result = { { a.i32[0] + b.i32[0], a.i32[1] + b.i32[1], a.i32[2] + b.i32[2], a.i32[3] + b.i32[3] } };
+		const simd128_u32_ref_t a = bitCast<simd128_u32_ref_t>(_a);
+		const simd128_u32_ref_t b = bitCast<simd128_u32_ref_t>(_b);
+		const simd128_u32_ref_t result = { { a.u32[0] + b.u32[0], a.u32[1] + b.u32[1], a.u32[2] + b.u32[2], a.u32[3] + b.u32[3] } };
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -689,15 +696,15 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i32_sub(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i32_langext_t a      = bitCast<simd128_i32_langext_t>(_a);
-		const simd128_i32_langext_t b      = bitCast<simd128_i32_langext_t>(_b);
-		const simd128_i32_langext_t diff   = a - b;
+		const simd128_u32_langext_t a      = bitCast<simd128_u32_langext_t>(_a);
+		const simd128_u32_langext_t b      = bitCast<simd128_u32_langext_t>(_b);
+		const simd128_u32_langext_t diff   = a - b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(diff);
 		return result;
 #else
-		const simd128_i32_ref_t a = bitCast<simd128_i32_ref_t>(_a);
-		const simd128_i32_ref_t b = bitCast<simd128_i32_ref_t>(_b);
-		const simd128_i32_ref_t result = { { a.i32[0] - b.i32[0], a.i32[1] - b.i32[1], a.i32[2] - b.i32[2], a.i32[3] - b.i32[3] } };
+		const simd128_u32_ref_t a = bitCast<simd128_u32_ref_t>(_a);
+		const simd128_u32_ref_t b = bitCast<simd128_u32_ref_t>(_b);
+		const simd128_u32_ref_t result = { { a.u32[0] - b.u32[0], a.u32[1] - b.u32[1], a.u32[2] - b.u32[2], a.u32[3] - b.u32[3] } };
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -985,16 +992,16 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i16_add(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i16_langext_t a      = bitCast<simd128_i16_langext_t>(_a);
-		const simd128_i16_langext_t b      = bitCast<simd128_i16_langext_t>(_b);
-		const simd128_i16_langext_t sum    = a + b;
+		const simd128_u16_langext_t a      = bitCast<simd128_u16_langext_t>(_a);
+		const simd128_u16_langext_t b      = bitCast<simd128_u16_langext_t>(_b);
+		const simd128_u16_langext_t sum    = a + b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(sum);
 		return result;
 #else
-		const simd128_i16_ref_t a = bitCast<simd128_i16_ref_t>(_a);
-		const simd128_i16_ref_t b = bitCast<simd128_i16_ref_t>(_b);
-		simd128_i16_ref_t result;
-		for (int ii = 0; ii < 8; ++ii) { result.i16[ii] = a.i16[ii] + b.i16[ii]; }
+		const simd128_u16_ref_t a = bitCast<simd128_u16_ref_t>(_a);
+		const simd128_u16_ref_t b = bitCast<simd128_u16_ref_t>(_b);
+		simd128_u16_ref_t result;
+		for (int ii = 0; ii < 8; ++ii) { result.u16[ii] = a.u16[ii] + b.u16[ii]; }
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1003,16 +1010,16 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i16_sub(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i16_langext_t a      = bitCast<simd128_i16_langext_t>(_a);
-		const simd128_i16_langext_t b      = bitCast<simd128_i16_langext_t>(_b);
-		const simd128_i16_langext_t diff   = a - b;
+		const simd128_u16_langext_t a      = bitCast<simd128_u16_langext_t>(_a);
+		const simd128_u16_langext_t b      = bitCast<simd128_u16_langext_t>(_b);
+		const simd128_u16_langext_t diff   = a - b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(diff);
 		return result;
 #else
-		const simd128_i16_ref_t a = bitCast<simd128_i16_ref_t>(_a);
-		const simd128_i16_ref_t b = bitCast<simd128_i16_ref_t>(_b);
-		simd128_i16_ref_t result;
-		for (int ii = 0; ii < 8; ++ii) { result.i16[ii] = a.i16[ii] - b.i16[ii]; }
+		const simd128_u16_ref_t a = bitCast<simd128_u16_ref_t>(_a);
+		const simd128_u16_ref_t b = bitCast<simd128_u16_ref_t>(_b);
+		simd128_u16_ref_t result;
+		for (int ii = 0; ii < 8; ++ii) { result.u16[ii] = a.u16[ii] - b.u16[ii]; }
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1021,16 +1028,16 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i16_mullo(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i16_langext_t a      = bitCast<simd128_i16_langext_t>(_a);
-		const simd128_i16_langext_t b      = bitCast<simd128_i16_langext_t>(_b);
-		const simd128_i16_langext_t prod   = a * b;
+		const simd128_u16_langext_t a      = bitCast<simd128_u16_langext_t>(_a);
+		const simd128_u16_langext_t b      = bitCast<simd128_u16_langext_t>(_b);
+		const simd128_u16_langext_t prod   = a * b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(prod);
 		return result;
 #else
-		const simd128_i16_ref_t a = bitCast<simd128_i16_ref_t>(_a);
-		const simd128_i16_ref_t b = bitCast<simd128_i16_ref_t>(_b);
-		simd128_i16_ref_t result;
-		for (int ii = 0; ii < 8; ++ii) { result.i16[ii] = (int16_t)(a.i16[ii] * b.i16[ii]); }
+		const simd128_u16_ref_t a = bitCast<simd128_u16_ref_t>(_a);
+		const simd128_u16_ref_t b = bitCast<simd128_u16_ref_t>(_b);
+		simd128_u16_ref_t result;
+		for (int ii = 0; ii < 8; ++ii) { result.u16[ii] = uint16_t(a.u16[ii] * b.u16[ii]); }
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1103,16 +1110,16 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i8_add(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i8_langext_t a      = bitCast<simd128_i8_langext_t>(_a);
-		const simd128_i8_langext_t b      = bitCast<simd128_i8_langext_t>(_b);
-		const simd128_i8_langext_t sum    = a + b;
+		const simd128_u8_langext_t a      = bitCast<simd128_u8_langext_t>(_a);
+		const simd128_u8_langext_t b      = bitCast<simd128_u8_langext_t>(_b);
+		const simd128_u8_langext_t sum    = a + b;
 		const simd128_ref_t        result = bitCast<simd128_ref_t>(sum);
 		return result;
 #else
-		const simd128_i8_ref_t a = bitCast<simd128_i8_ref_t>(_a);
-		const simd128_i8_ref_t b = bitCast<simd128_i8_ref_t>(_b);
-		simd128_i8_ref_t result;
-		for (int ii = 0; ii < 16; ++ii) { result.i8[ii] = a.i8[ii] + b.i8[ii]; }
+		const simd128_u8_ref_t a = bitCast<simd128_u8_ref_t>(_a);
+		const simd128_u8_ref_t b = bitCast<simd128_u8_ref_t>(_b);
+		simd128_u8_ref_t result;
+		for (int ii = 0; ii < 16; ++ii) { result.u8[ii] = a.u8[ii] + b.u8[ii]; }
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1121,16 +1128,37 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i8_sub(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i8_langext_t a      = bitCast<simd128_i8_langext_t>(_a);
-		const simd128_i8_langext_t b      = bitCast<simd128_i8_langext_t>(_b);
-		const simd128_i8_langext_t diff   = a - b;
+		const simd128_u8_langext_t a      = bitCast<simd128_u8_langext_t>(_a);
+		const simd128_u8_langext_t b      = bitCast<simd128_u8_langext_t>(_b);
+		const simd128_u8_langext_t diff   = a - b;
 		const simd128_ref_t        result = bitCast<simd128_ref_t>(diff);
 		return result;
 #else
-		const simd128_i8_ref_t a = bitCast<simd128_i8_ref_t>(_a);
-		const simd128_i8_ref_t b = bitCast<simd128_i8_ref_t>(_b);
-		simd128_i8_ref_t result;
-		for (int ii = 0; ii < 16; ++ii) { result.i8[ii] = a.i8[ii] - b.i8[ii]; }
+		const simd128_u8_ref_t a = bitCast<simd128_u8_ref_t>(_a);
+		const simd128_u8_ref_t b = bitCast<simd128_u8_ref_t>(_b);
+		simd128_u8_ref_t result;
+		for (int ii = 0; ii < 16; ++ii) { result.u8[ii] = a.u8[ii] - b.u8[ii]; }
+		return bitCast<simd128_ref_t>(result);
+#endif // BX_SIMD_LANGEXT
+	}
+
+	template<>
+	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i8_cmpeq(simd128_ref_t _a, simd128_ref_t _b)
+	{
+#if BX_SIMD_LANGEXT
+		const simd128_i8_langext_t a      = bitCast<simd128_i8_langext_t>(_a);
+		const simd128_i8_langext_t b      = bitCast<simd128_i8_langext_t>(_b);
+		const auto                 mask   = a == b;
+		const simd128_ref_t        result = bitCast<simd128_ref_t>(mask);
+		return result;
+#else
+		const simd128_u8_ref_t a = bitCast<simd128_u8_ref_t>(_a);
+		const simd128_u8_ref_t b = bitCast<simd128_u8_ref_t>(_b);
+		simd128_u8_ref_t result;
+		for (int ii = 0; ii < 16; ++ii)
+		{
+			result.u8[ii] = a.u8[ii] == b.u8[ii] ? 0xff : 0;
+		}
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1431,6 +1459,24 @@ namespace bx
 	}
 
 	template<>
+	BX_SIMD_FORCE_INLINE bool simd128_x8_signbits_any(simd128_ref_t _a)
+	{
+		return simd_x8_signbits_any_ni(_a);
+	}
+
+	template<>
+	BX_SIMD_FORCE_INLINE int32_t simd128_x8_signbits_first(simd128_ref_t _a)
+	{
+		return simd_x8_signbits_first_ni(_a);
+	}
+
+	template<>
+	BX_SIMD_FORCE_INLINE int32_t simd128_x8_signbits_last(simd128_ref_t _a)
+	{
+		return simd_x8_signbits_last_ni(_a);
+	}
+
+	template<>
 	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f32_neg(simd128_ref_t _a)
 	{
 		return simd_f32_neg_ni(_a);
@@ -1725,43 +1771,39 @@ namespace bx
 	}
 
 	template<>
-	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_f64_sqrt(simd128_ref_t _a)
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_sqrt(simd128_ref_t _a)
 	{
-		const simd128_f64_ref_t a = bitCast<simd128_f64_ref_t>(_a);
-		const simd128_f64_ref_t result = { { simd_sqrt(a.f64[0]), simd_sqrt(a.f64[1]) } };
-		return bitCast<simd128_ref_t>(result);
+		return simd_f64_sqrt_ni(_a);
 	}
 
 	template<>
-	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_f64_rsqrt(simd128_ref_t _a)
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_sqrt1(simd128_ref_t _a)
 	{
-		const simd128_f64_ref_t a = bitCast<simd128_f64_ref_t>(_a);
-		const simd128_f64_ref_t result = { { 1.0 / simd_sqrt(a.f64[0]), 1.0 / simd_sqrt(a.f64[1]) } };
-		return bitCast<simd128_ref_t>(result);
+		return simd128_f64_sqrt<simd128_ref_t>(_a);
 	}
 
 	template<>
-	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_f64_round(simd128_ref_t _a)
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_rsqrt(simd128_ref_t _a)
 	{
-		const simd128_f64_ref_t a = bitCast<simd128_f64_ref_t>(_a);
-		const simd128_f64_ref_t result = { { simd_round(a.f64[0]), simd_round(a.f64[1]) } };
-		return bitCast<simd128_ref_t>(result);
+		return simd_f64_rsqrt_ni(_a);
 	}
 
 	template<>
-	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_f64_ceil(simd128_ref_t _a)
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_round(simd128_ref_t _a)
 	{
-		const simd128_f64_ref_t a = bitCast<simd128_f64_ref_t>(_a);
-		const simd128_f64_ref_t result = { { simd_ceil(a.f64[0]), simd_ceil(a.f64[1]) } };
-		return bitCast<simd128_ref_t>(result);
+		return simd_f64_round_ni(_a);
 	}
 
 	template<>
-	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_f64_floor(simd128_ref_t _a)
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_ceil(simd128_ref_t _a)
 	{
-		const simd128_f64_ref_t a = bitCast<simd128_f64_ref_t>(_a);
-		const simd128_f64_ref_t result = { { simd_floor(a.f64[0]), simd_floor(a.f64[1]) } };
-		return bitCast<simd128_ref_t>(result);
+		return simd_f64_ceil_ni(_a);
+	}
+
+	template<>
+	BX_SIMD_FORCE_INLINE simd128_ref_t simd128_f64_floor(simd128_ref_t _a)
+	{
+		return simd_f64_floor_ni(_a);
 	}
 
 	template<>
@@ -1870,15 +1912,15 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i64_add(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i64_langext_t a      = bitCast<simd128_i64_langext_t>(_a);
-		const simd128_i64_langext_t b      = bitCast<simd128_i64_langext_t>(_b);
-		const simd128_i64_langext_t sum    = a + b;
+		const simd128_u64_langext_t a      = bitCast<simd128_u64_langext_t>(_a);
+		const simd128_u64_langext_t b      = bitCast<simd128_u64_langext_t>(_b);
+		const simd128_u64_langext_t sum    = a + b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(sum);
 		return result;
 #else
-		const simd128_i64_ref_t a = bitCast<simd128_i64_ref_t>(_a);
-		const simd128_i64_ref_t b = bitCast<simd128_i64_ref_t>(_b);
-		const simd128_i64_ref_t result = { { a.i64[0] + b.i64[0], a.i64[1] + b.i64[1] } };
+		const simd128_u64_ref_t a = bitCast<simd128_u64_ref_t>(_a);
+		const simd128_u64_ref_t b = bitCast<simd128_u64_ref_t>(_b);
+		const simd128_u64_ref_t result = { { a.u64[0] + b.u64[0], a.u64[1] + b.u64[1] } };
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}
@@ -1887,15 +1929,15 @@ namespace bx
 	inline BX_CONSTEXPR_FUNC simd128_ref_t simd128_i64_sub(simd128_ref_t _a, simd128_ref_t _b)
 	{
 #if BX_SIMD_LANGEXT
-		const simd128_i64_langext_t a      = bitCast<simd128_i64_langext_t>(_a);
-		const simd128_i64_langext_t b      = bitCast<simd128_i64_langext_t>(_b);
-		const simd128_i64_langext_t diff   = a - b;
+		const simd128_u64_langext_t a      = bitCast<simd128_u64_langext_t>(_a);
+		const simd128_u64_langext_t b      = bitCast<simd128_u64_langext_t>(_b);
+		const simd128_u64_langext_t diff   = a - b;
 		const simd128_ref_t         result = bitCast<simd128_ref_t>(diff);
 		return result;
 #else
-		const simd128_i64_ref_t a = bitCast<simd128_i64_ref_t>(_a);
-		const simd128_i64_ref_t b = bitCast<simd128_i64_ref_t>(_b);
-		const simd128_i64_ref_t result = { { a.i64[0] - b.i64[0], a.i64[1] - b.i64[1] } };
+		const simd128_u64_ref_t a = bitCast<simd128_u64_ref_t>(_a);
+		const simd128_u64_ref_t b = bitCast<simd128_u64_ref_t>(_b);
+		const simd128_u64_ref_t result = { { a.u64[0] - b.u64[0], a.u64[1] - b.u64[1] } };
 		return bitCast<simd128_ref_t>(result);
 #endif // BX_SIMD_LANGEXT
 	}

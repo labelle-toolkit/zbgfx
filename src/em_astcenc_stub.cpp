@@ -1,4 +1,4 @@
-// SPIKE (labelle-bgfx#8): emscripten/WebGL astc-encoder stub.
+// emscripten/WebGL astc-encoder stub (labelle-bgfx#8).
 //
 // Zig's bundled wasm32-emscripten libc++ is built WITHOUT threads, so the ARM
 // astc-encoder's ParallelManager (std::mutex / std::thread /

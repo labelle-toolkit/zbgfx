@@ -59,9 +59,8 @@ pub fn main(init: std.process.Init) anyerror!u8 {
     bgfx_init.swapChain.ndt = null;
     bgfx_init.debug = true;
 
-    // TODO: read note in zbgfx.callbacks.ZigAllocator
-    //bgfx_alloc = zbgfx.callbacks.ZigAllocator.init(&_allocator);
-    //bgfx_init.allocator = &bgfx_alloc;
+    bgfx_alloc = zbgfx.callbacks.ZigAllocator.init(&init.gpa);
+    bgfx_init.allocator = &bgfx_alloc;
 
     bgfx_init.callback = &bgfx_clbs;
 
@@ -111,12 +110,6 @@ pub fn main(init: std.process.Init) anyerror!u8 {
     // Set view 0 clear state.
     bgfx.setViewClear(0, bgfx.ClearFlags_Color | bgfx.ClearFlags_Depth, 0x303030ff, 1.0, 0);
 
-    //
-    // Default state
-    //
-    const state = 0 | bgfx.StateFlags_WriteRgb | bgfx.StateFlags_WriteA | bgfx.StateFlags_WriteZ | bgfx.StateFlags_DepthTestLess | bgfx.StateFlags_CullCcw | bgfx.StateFlags_Msaa;
-    _ = state; // autofix
-
     const gpa_allocator = init.gpa;
 
     // Based on: https://github.com/ocornut/imgui/blob/27a9374ef3fc6572f8dd1fa9ddf72e1802fceb8b/backends/imgui_impl_glfw.cpp#L914
@@ -126,7 +119,7 @@ pub fn main(init: std.process.Init) anyerror!u8 {
         break :scale_factor @max(scale[0], scale[1]);
     };
 
-    zgui.init(init.io, gpa_allocator);
+    zgui.init(gpa_allocator);
     defer zgui.deinit();
 
     // Load main font
@@ -172,9 +165,9 @@ pub fn main(init: std.process.Init) anyerror!u8 {
         // Show debug
         //
         if (debug) {
-            bgfx.setDebug(bgfx.DebugFlags_Stats, .{ .idx = std.math.maxInt(u16) }, 0);
+            bgfx.setDebug(bgfx.DebugFlags_Stats, .{ .idx = std.math.maxInt(c_ushort) }, 0);
         } else {
-            bgfx.setDebug(bgfx.DebugFlags_None, .{ .idx = std.math.maxInt(u16) }, 0);
+            bgfx.setDebug(bgfx.DebugFlags_None, .{ .idx = std.math.maxInt(c_ushort) }, 0);
         }
 
         //
@@ -185,6 +178,7 @@ pub fn main(init: std.process.Init) anyerror!u8 {
             var swap_chain = bgfx_init.swapChain;
             swap_chain.width = @intCast(size[0]);
             swap_chain.height = @intCast(size[1]);
+
             bgfx.reset(reset_flags, &swap_chain);
             old_size = size;
             old_flags = reset_flags;
