@@ -416,7 +416,7 @@ namespace bgfx
 
 	void programCreateFailed(ProgramHandle _handle)
 	{
-		s_ctx->m_programStatus.fail(_handle.idx);
+		s_ctx->m_programStatus.fail(_handle.idx, s_ctx->m_programCreateGeneration);
 	}
 
 	bool g_nonFatalGlShaderErrors = false;
@@ -4638,8 +4638,16 @@ namespace bgfx
 					ShaderHandle fsh;
 					_cmdbuf.read(fsh);
 
+					// zbgfx (labelle-bgfx#171): the status generation this
+					// create was issued with. A stale create for a handle that
+					// the API thread has since reused must not change the new
+					// program's status (see `program_status.h`).
+					uint32_t statusGeneration;
+					_cmdbuf.read(statusGeneration);
+
+					m_programCreateGeneration = statusGeneration;
 					m_renderCtx->createProgram(handle, vsh, fsh);
-					m_programStatus.resolve(handle.idx);
+					m_programStatus.resolve(handle.idx, statusGeneration);
 				}
 				break;
 
