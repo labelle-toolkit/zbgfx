@@ -43,6 +43,30 @@ pub fn build(b: *std.Build) !void {
     };
     const c_options = common_options ++ [_][]const u8{};
 
+    // Upstream bx raised its x86 minimum spec to SSE4.2: `simd_t.h` includes
+    // <smmintrin.h> unconditionally ("SSE4.1 minspec is SSE4.2 so always
+    // available"). Zig's BASELINE x86_64 has SSE2 but not SSE4.1, so the
+    // intrinsics (`_mm_blendv_ps`, `__builtin_ia32_roundps`, ...) fail to
+    // compile for any `-Dtarget=x86_64-...` cross build (native builds on a
+    // modern host get SSE4.2 from `-mcpu=native` and are unaffected).
+    //
+    // This must be a TARGET FEATURE, not a `-msse4.2` C flag: Zig compiles C
+    // against its own resolved target feature set and ignores the raw flag.
+    // Adding the feature to the query and re-resolving is what reaches clang.
+    //
+    // Only the C/C++ code that includes bx needs it (bx, bimg, bgfx, and
+    // shaderc with its own bx copy), and only on x86; ARM and wasm resolve
+    // unchanged. The practical floor is Nehalem (2008).
+    const c_target = blk: {
+        switch (target.result.cpu.arch) {
+            .x86, .x86_64 => {},
+            else => break :blk target,
+        }
+        var query = target.query;
+        query.cpu_features_add.addFeature(@backingInt(std.Target.x86.Feature.sse4_2));
+        break :blk b.resolveTargetQuery(query);
+    };
+
     //
     // Tools
     //
@@ -77,7 +101,7 @@ pub fn build(b: *std.Build) !void {
         .linkage = .static,
         .name = "bx",
         .root_module = b.createModule(.{
-            .target = target,
+            .target = c_target,
             .optimize = optimize,
             .link_libcpp = true,
         }),
@@ -99,7 +123,7 @@ pub fn build(b: *std.Build) !void {
         .linkage = .static,
         .name = "bimg",
         .root_module = b.createModule(.{
-            .target = target,
+            .target = c_target,
             .optimize = optimize,
             .link_libcpp = true,
         }),
@@ -127,7 +151,7 @@ pub fn build(b: *std.Build) !void {
         .linkage = if (options.shared) .dynamic else .static,
         .name = "bgfx",
         .root_module = b.createModule(.{
-            .target = target,
+            .target = c_target,
             .optimize = optimize,
             .link_libcpp = true,
         }),
@@ -234,7 +258,7 @@ pub fn build(b: *std.Build) !void {
             .linkage = .static,
             .name = "bx",
             .root_module = b.createModule(.{
-                .target = target,
+                .target = c_target,
                 .optimize = options.shaderc_optimize,
                 .link_libcpp = true,
             }),
@@ -255,7 +279,7 @@ pub fn build(b: *std.Build) !void {
         const shaderc = b.addExecutable(.{
             .name = "shaderc",
             .root_module = b.createModule(.{
-                .target = target,
+                .target = c_target,
                 .optimize = options.shaderc_optimize,
                 .strip = options.shaderc_optimize != .debug,
                 .link_libcpp = true,
