@@ -275,8 +275,16 @@ pub fn build(b: *std.Build) !void {
         }
     }
 
+    // macOS 27.2 SDK: <math.h> stopped defining INFINITY/NAN in this build
+    // and Zig's libc++ <float.h> guard swallows its fallback request, so the
+    // Metal headers fail to compile. Force-include a header that fills them
+    // in only when missing. See src/darwin/zbgfx_darwin_math.h and
+    // labelle-toolkit/labelle-assembler#833.
+    const darwin_cxx_options = cxx_options ++ [_][]const u8{ "-include", "zbgfx_darwin_math.h" };
+    if (target.result.isDarwinLibC()) bgfx.root_module.addIncludePath(b.path("src/darwin"));
+
     bgfx.root_module.addCSourceFiles(.{
-        .flags = &cxx_options,
+        .flags = if (target.result.isDarwinLibC()) &darwin_cxx_options else &cxx_options,
         .language = if (target.result.isDarwinLibC()) .objective_cpp else null,
         .files = &[_][]const u8{
             "libs/bgfx/src/amalgamated.cpp",
