@@ -1,10 +1,23 @@
 #include <bx/bx.h>
 #include <bx/string.h>
+#include <bgfx/bgfx.h>
 
 #include "../libs/bgfx/examples/common/debugdraw/debugdraw.h"
 
 extern "C"
 {
+    // labelle-bgfx#171: `bgfx::getProgramStatus` and
+    // `bgfx::setNonFatalGlShaderErrors` for `program_status.zig`.
+    uint8_t zbgfx_getProgramStatus(uint16_t idx)
+    {
+        return uint8_t(bgfx::getProgramStatus(bgfx::ProgramHandle{idx}));
+    }
+
+    void zbgfx_setNonFatalGlShaderErrors(bool enabled)
+    {
+        bgfx::setNonFatalGlShaderErrors(enabled);
+    }
+
     int32_t formatTrace(char *buff, uint32_t buff_size, const char *_format, va_list _argList)
     {
         char *out = buff;

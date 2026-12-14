@@ -17,8 +17,18 @@ pub fn build(b: *std.Build) !void {
         .file = b.path("tests/vulkan_surface_rotation.cpp"),
         .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
     });
-    const test_step = b.step("test", "Run generic Vulkan surface-coordinate tests");
+    const program_status_tests = b.addExecutable(.{
+        .name = "program-status-tests",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    program_status_tests.root_module.addCSourceFile(.{
+        .file = b.path("tests/program_status.cpp"),
+        .flags = &.{ "-std=c++20", "-fno-exceptions", "-fno-rtti" },
+    });
+    bxInclude(b, program_status_tests, target, optimize);
+    const test_step = b.step("test", "Run generic Vulkan surface-coordinate and program-status tests");
     test_step.dependOn(&b.addRunArtifact(rotation_tests).step);
+    test_step.dependOn(&b.addRunArtifact(program_status_tests).step);
 
     //
     // OPTIONS

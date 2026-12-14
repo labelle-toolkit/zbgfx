@@ -3500,6 +3500,49 @@ namespace bgfx
 		, bool _destroyShaders = false
 		);
 
+	/// zbgfx (labelle-toolkit fork, labelle-bgfx#171): outcome of creating a
+	/// program on the render thread.
+	///
+	struct ProgramStatus
+	{
+		/// Program status:
+		enum Enum
+		{
+			Pending, //!< The renderer has not processed the create yet.
+			Ok,      //!< The renderer built the program.
+			Failed,  //!< A stage failed to compile, or the program failed to link.
+
+			Count
+		};
+	};
+
+	/// zbgfx (labelle-toolkit fork, labelle-bgfx#171): whether the renderer
+	/// managed to build a program. `createProgram` returns before that happens:
+	/// the renderer compiles and links when it processes the create on the
+	/// render thread, so a new program reads `Pending` until then. In a
+	/// multithreaded build its status is final once the `frame()` after the one
+	/// that submitted the create has returned; in a single-threaded build, once
+	/// that `frame()` has. Only the GL/GLES renderer reports `Failed` today
+	/// (every other renderer reports `Ok`); see `setNonFatalGlShaderErrors` for
+	/// compile errors, which are otherwise fatal. A program that failed draws
+	/// nothing.
+	///
+	/// @param[in] _handle Program handle.
+	///
+	/// @returns The program's status. An invalid handle reads `Failed`.
+	///
+	ProgramStatus::Enum getProgramStatus(ProgramHandle _handle);
+
+	/// zbgfx (labelle-toolkit fork, labelle-bgfx#171): when enabled, a GL/GLES
+	/// shader that fails to compile is not `Fatal::InvalidShader`. bgfx traces
+	/// the compiler log instead, every program built from that shader reports
+	/// `ProgramStatus::Failed`, and `submit` skips its draws. Disabled by
+	/// default, which is upstream's behaviour. Call it before `init`.
+	///
+	/// @param[in] _enabled Whether a failed GL/GLES compile is non-fatal.
+	///
+	void setNonFatalGlShaderErrors(bool _enabled);
+
 	/// Destroy program.
 	///
 	/// @param[in] _handle Program handle.

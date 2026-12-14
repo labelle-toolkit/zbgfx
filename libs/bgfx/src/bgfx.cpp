@@ -414,6 +414,18 @@ namespace bgfx
 		va_end(argList);
 	}
 
+	void programCreateFailed(ProgramHandle _handle)
+	{
+		s_ctx->m_programStatus.fail(_handle.idx);
+	}
+
+	bool g_nonFatalGlShaderErrors = false;
+
+	void setNonFatalGlShaderErrors(bool _enabled)
+	{
+		g_nonFatalGlShaderErrors = _enabled;
+	}
+
 	void trace(const char* _filePath, uint16_t _line, const char* _format, ...)
 	{
 		va_list argList;
@@ -4627,6 +4639,7 @@ namespace bgfx
 					_cmdbuf.read(fsh);
 
 					m_renderCtx->createProgram(handle, vsh, fsh);
+					m_programStatus.resolve(handle.idx);
 				}
 				break;
 
@@ -6692,6 +6705,11 @@ namespace bgfx
 	ProgramHandle createProgram(ShaderHandle _csh, bool _destroyShader)
 	{
 		return s_ctx->createProgram(_csh, _destroyShader);
+	}
+
+	ProgramStatus::Enum getProgramStatus(ProgramHandle _handle)
+	{
+		return s_ctx->getProgramStatus(_handle);
 	}
 
 	void destroy(ProgramHandle _handle)
