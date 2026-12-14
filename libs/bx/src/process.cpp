@@ -284,7 +284,9 @@ namespace bx
 
 		if (!_dir.isEmpty() )
 		{
-#	if BX_PLATFORM_ANDROID || BX_PLATFORM_OSX || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29) ) )
+			// Bionic declares posix_spawn_file_actions_addchdir_np only from API 34;
+			// older API levels report "not supported", like other platforms without it.
+#	if (BX_PLATFORM_ANDROID && __ANDROID_API__ >= 34) || BX_PLATFORM_OSX || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29) ) )
 			char dir[kMaxFilePath];
 			strCopy(dir, sizeof(dir), _dir);
 			BX_PRAGMA_DIAGNOSTIC_PUSH();
