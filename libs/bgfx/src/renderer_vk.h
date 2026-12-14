@@ -33,6 +33,7 @@
 //#define VK_USE_64_BIT_PTR_DEFINES 0
 #include <vulkan-local/vulkan.h>
 #include <vulkan-local/vulkan_beta.h>
+#include "surface_rotation_vk.h"
 
 // vulkan.h pulls X11 crap...
 #if defined(None)
@@ -926,6 +927,8 @@ VK_DESTROY_FUNC(DescriptorSet);
 			, m_needPresent(false)
 			, m_needToRecreateSwapchain(false)
 			, m_needToRecreateSurface(false)
+			, m_surfaceTransform(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+			, m_rotation(0, 0, SurfaceRotationVK::Identity)
 			, m_backBufferDepthStencilImageView(VK_NULL_HANDLE)
 			, m_depthStencilFormat(VK_FORMAT_UNDEFINED)
 			, m_depthStencilAspect(0)
@@ -953,6 +956,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		bool isPresentModeCompatible(VkPresentModeKHR _presentMode, VkPresentModeKHR _with);
 		bool getPresentScaling(const VkSurfaceCapabilitiesKHR& _surfaceCapabilities, VkExtent2D& _extent, VkSwapchainPresentScalingCreateInfoEXT* _scalingInfo);
 		TextureFormat::Enum findSurfaceFormat(TextureFormat::Enum _format, VkColorSpaceKHR _colorSpace, bool _srgb);
+		void checkSurfaceTransform();
 
 		bool acquire(VkCommandBuffer _commandBuffer, bool _block = true);
 		void present();
@@ -999,6 +1003,11 @@ VK_DESTROY_FUNC(DescriptorSet);
 		bool m_needPresent;
 		bool m_needToRecreateSwapchain;
 		bool m_needToRecreateSurface;
+
+		// Surface pre-rotation: currentTransform when the swap chain was created,
+		// and the logical size + rotation of the (physical) swap chain images.
+		VkSurfaceTransformFlagBitsKHR m_surfaceTransform;
+		SurfaceRotationVK m_rotation;
 
 		TextureVK   m_backBufferDepthStencil;
 		VkImageView m_backBufferDepthStencilImageView;
@@ -1059,6 +1068,20 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void markDirty() { m_needResolve = true; }
 
 		bool isRenderable() const;
+
+		// Swap chain images may be pre-rotated; offscreen targets never are.
+		SurfaceRotationVK surfaceRotation() const
+		{
+			return NULL != m_nwh ? m_swapChain.m_rotation : SurfaceRotationVK(m_width, m_height, SurfaceRotationVK::Identity);
+		}
+
+		// Logical (application) rect -> clipped physical attachment rect.
+		VkRect2D physicalRect(const Rect& _rect) const
+		{
+			const SurfaceRotationVK rotation = surfaceRotation();
+			const SurfaceRotationVK::Rect rect = rotation.mapRect(rotation.clipRect({ _rect.m_x, _rect.m_y, _rect.m_width, _rect.m_height }) );
+			return { { rect.x, rect.y }, { rect.width, rect.height } };
+		}
 
 		bool isSwapChain() const
 		{
