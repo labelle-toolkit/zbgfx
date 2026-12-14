@@ -10,10 +10,24 @@ pub fn build(b: *std.Build) !void {
     // OPTIONS
     //
 
+    // wasm32-emscripten (WebGL) support. Everything guarded by `is_emscripten`
+    // is inert on every native target, so native builds are unchanged.
+    const is_emscripten = target.result.os.tag == .emscripten;
+
+    // Path to the emscripten sysroot's `include` directory, e.g.
+    //   <emsdk>/upstream/emscripten/cache/sysroot/include
+    // bgfx/bx/bimg are C++ and need emscripten's libc/libc++ and EGL/GLES
+    // headers, which the Zig toolchain does not ship for wasm32-emscripten.
+    // Only consulted for emscripten targets; ignored otherwise.
+    const emsdk_sysroot = b.option(std.Build.LazyPath, "emsdk_sysroot", "Path to the emscripten sysroot 'include' dir (wasm32-emscripten builds)");
+
     const options = .{
         .shared = b.option(bool, "shared", "Build as shared library.") orelse false,
         .imgui_include = b.option(std.Build.LazyPath, "imgui_include", "Path to imgui (need for imgui bgfx backend)"),
-        .multithread = b.option(bool, "multithread", "Compile with BGFX_CONFIG_MULTITHREADED") orelse true,
+        // Emscripten/WebGL is single-threaded; bx auto-disables threading there
+        // and bgfx's render thread is not used, so force MULTITHREADED off for
+        // wasm regardless of the flag's value.
+        .multithread = (b.option(bool, "multithread", "Compile with BGFX_CONFIG_MULTITHREADED") orelse true) and !is_emscripten,
         // bgfx's native hardware video decoder (API 146+). Backends exist only
         // for D3D11/D3D12/Metal/Vulkan; there is NO OpenGL/GLES backend and
         // none for wasm, so a consumer whose Android and web targets run GLES
@@ -21,10 +35,35 @@ pub fn build(b: *std.Build) !void {
         // (VideoToolbox + CoreMedia + CoreVideo on Apple). Default OFF; opt in
         // per project.
         .video = b.option(bool, "video", "Compile bgfx's native video decoder (BGFX_CONFIG_VIDEO)") orelse false,
-        .with_shaderc = b.option(bool, "with_shaderc", "Compile with shaderc executable") orelse true,
+        // shaderc is a host-side codegen tool that pulls in a large native
+        // toolchain (glslang, spirv-tools, ...); it cannot be built for wasm.
+        // Default it off for emscripten (it can still be forced on).
+        .with_shaderc = b.option(bool, "with_shaderc", "Compile with shaderc executable") orelse !is_emscripten,
         .shaderc_optimize = b.option(std.builtin.OptimizeMode, "shaderc_optimize", "Shaderc optimize mode") orelse .fast,
         .with_sync = b.option(bool, "with_sync", "Enable bgfx src sync tool") orelse false,
     };
+
+    // Adds the emscripten sysroot include path to a compile step and aliases
+    // bx's version macros. No-op on native targets (and when no sysroot given).
+    const emInclude = struct {
+        fn add(step: *std.Build.Step.Compile, emscripten: bool, sysroot: ?std.Build.LazyPath) void {
+            if (!emscripten) return;
+            if (sysroot) |s| {
+                step.root_module.addSystemIncludePath(s);
+            }
+            // bx version-macro drift: bx's `include/bx/platform.h` computes
+            // BX_PLATFORM_EMSCRIPTEN from the UPPERCASE macros
+            // __EMSCRIPTEN_MAJOR__/_MINOR__/_TINY__, but modern emscripten's
+            // <emscripten/version.h> only defines the lowercase spelling
+            // (__EMSCRIPTEN_major__ etc.). With the uppercase names undefined
+            // they expand to 0, bx falls through to its POSIX/pthread path and
+            // enables threading, which then fails to compile. Aliasing
+            // uppercase -> lowercase restores platform + version detection.
+            step.root_module.addCMacro("__EMSCRIPTEN_MAJOR__", "__EMSCRIPTEN_major__");
+            step.root_module.addCMacro("__EMSCRIPTEN_MINOR__", "__EMSCRIPTEN_minor__");
+            step.root_module.addCMacro("__EMSCRIPTEN_TINY__", "__EMSCRIPTEN_tiny__");
+        }
+    }.add;
 
     const use_lld = !target.result.os.tag.isDarwin();
 
@@ -44,6 +83,10 @@ pub fn build(b: *std.Build) !void {
         "-Wno-error=unused-command-line-argument",
         "-Wno-nan-infinity-disabled",
         // "-Wno-address-of-temporary",
+        // Zig injects -Werror=date-time for reproducible builds, but bx uses
+        // __DATE__/__TIME__. Disable the diagnostic entirely (not just the
+        // -Werror promotion) so the warning does not abort the wasm build.
+        "-Wno-date-time",
     };
     const cxx_options = common_options ++ [_][]const u8{
         "-std=c++20",
@@ -77,15 +120,21 @@ pub fn build(b: *std.Build) !void {
     //
     // Tools
     //
+    // These are host-side codegen tools invoked during the build, so they must
+    // target the host, not the (possibly wasm) output target. For a native
+    // (host == target) build this resolves to the same target/linker as
+    // before; it only matters when the output target differs from the host
+    // (e.g. wasm32-emscripten).
+    const host_use_lld = !b.graph.host.result.os.tag.isDarwin();
     const combine_shader_parts = b.addExecutable(.{
         .name = "combine_shader_parts",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/combine_shader_parts.zig"),
-            .target = target,
+            .target = b.graph.host,
             .optimize = optimize,
         }),
         .use_llvm = true,
-        .use_lld = use_lld,
+        .use_lld = host_use_lld,
     });
     b.installArtifact(combine_shader_parts);
 
@@ -93,11 +142,11 @@ pub fn build(b: *std.Build) !void {
         .name = "combine_shaders",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/combine_shaders.zig"),
-            .target = target,
+            .target = b.graph.host,
             .optimize = optimize,
         }),
         .use_llvm = true,
-        .use_lld = use_lld,
+        .use_lld = host_use_lld,
     });
     b.installArtifact(combine_shaders);
 
@@ -122,6 +171,7 @@ pub fn build(b: *std.Build) !void {
         },
     });
     bxInclude(b, bx, target, optimize);
+    emInclude(bx, is_emscripten, emsdk_sysroot);
 
     //
     // Bimg
@@ -137,10 +187,23 @@ pub fn build(b: *std.Build) !void {
         .use_llvm = true,
         .use_lld = use_lld,
     });
+    // On emscripten, Zig's bundled wasm libc++ is built WITHOUT threads, so the
+    // vendored ARM astc-encoder's ParallelManager (std::mutex / std::thread /
+    // std::condition_variable) does not compile. A WebGL runtime never CPU
+    // transcodes ASTC (the GPU consumes it via WEBGL_compressed_texture_astc),
+    // so drop the encoder sources on emscripten and compile the tiny
+    // `src/em_astcenc_stub.cpp` that provides the six astcenc entry points
+    // bimg's image.cpp references. Native builds keep the full encoder.
     bimg.root_module.addCSourceFiles(.{
         .flags = &cxx_options,
-        .files = &bimg_files,
+        .files = if (is_emscripten) &bimg_core_files else &bimg_files,
     });
+    if (is_emscripten) {
+        bimg.root_module.addCSourceFiles(.{
+            .flags = &cxx_options,
+            .files = &[_][]const u8{"src/em_astcenc_stub.cpp"},
+        });
+    }
     bimg.root_module.addCSourceFiles(.{
         .flags = &c_options,
         .files = &[_][]const u8{
@@ -149,6 +212,7 @@ pub fn build(b: *std.Build) !void {
     });
     bxInclude(b, bimg, target, optimize);
     bimgInclude(b, bimg);
+    emInclude(bimg, is_emscripten, emsdk_sysroot);
 
     //
     // Bgfx
@@ -169,6 +233,7 @@ pub fn build(b: *std.Build) !void {
     bxInclude(b, bgfx, target, optimize);
     bgfxInclude(b, bgfx, target);
     bimgInclude(b, bgfx);
+    emInclude(bgfx, is_emscripten, emsdk_sysroot);
 
     bgfx.root_module.linkLibrary(bx);
     bgfx.root_module.linkLibrary(bimg);
@@ -573,6 +638,15 @@ const spirv_opt_path = "libs/bgfx/3rdparty/spirv-tools/";
 //
 // Many files
 //
+
+// Core bimg TUs WITHOUT the vendored ARM astc-encoder. Used on emscripten,
+// where the encoder's std::thread/mutex usage does not compile against Zig's
+// no-threads wasm libc++; the missing astcenc symbols are supplied by
+// src/em_astcenc_stub.cpp. See the bimg build block above.
+const bimg_core_files = .{
+    "libs/bimg/src/image.cpp",
+    "libs/bimg/src/image_encode_wic.cpp",
+};
 
 const bimg_files = .{
     "libs/bimg/src/image.cpp",
