@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Compile-check bx against the NDK's Bionic headers at the given Android API
-# levels (default: 28, labelle-android's minSdk, and 34). Zig's plain
-# `aarch64-linux-android` target defaults to a newer API level, so a call that
-# Bionic only declares for newer levels (posix_spawn_file_actions_addchdir_np,
-# API 34) compiles there and breaks only in the app build.
+# levels (default: 28, labelle-android's minSdk, and 34). Bionic gates some
+# declarations on __ANDROID_API__ (posix_spawn_file_actions_addchdir_np needs
+# 34), so a call it lacks at minSdk breaks the app build, not a host build.
 #
 # Usage: ANDROID_NDK_HOME=/path/to/ndk .github/scripts/android-bx-check.sh [api...]
 # Run from the repository root.

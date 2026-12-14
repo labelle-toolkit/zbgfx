@@ -70,9 +70,8 @@ jobs:
         with:
           ndk-version: r27c
 
-      # Bionic gates some declarations on __ANDROID_API__, and Zig's plain
-      # aarch64-linux-android target defaults to a newer level than the apps'
-      # minSdk (28), so check bx at the minimum level explicitly.
+      # Bionic gates some declarations on __ANDROID_API__, so check bx at the
+      # apps' minSdk (28) as well as at 34.
       - name: Compile bx against the NDK headers
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
