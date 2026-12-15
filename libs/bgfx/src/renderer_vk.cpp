@@ -1146,6 +1146,48 @@ VK_IMPORT_DEVICE
 			;
 	}
 
+	// Returns the surface's formats in a heap array the caller frees with
+	// bx::free(g_allocator, ...). The count can change between the two calls,
+	// so VK_INCOMPLETE re-queries instead of using a partial list. On failure
+	// _outFormats is NULL and _outNum is 0.
+	VkResult getSurfaceFormats(VkPhysicalDevice _physicalDevice, VkSurfaceKHR _surface, uint32_t& _outNum, VkSurfaceFormatKHR*& _outFormats)
+	{
+		_outNum     = 0;
+		_outFormats = NULL;
+
+		VkResult result;
+
+		do
+		{
+			bx::free(g_allocator, _outFormats);
+			_outFormats = NULL;
+
+			result = vkGetPhysicalDeviceSurfaceFormatsKHR(_physicalDevice, _surface, &_outNum, NULL);
+
+			if (VK_SUCCESS != result
+			||  0 == _outNum)
+			{
+				break;
+			}
+
+			_outFormats = (VkSurfaceFormatKHR*)bx::alloc(g_allocator, _outNum * sizeof(VkSurfaceFormatKHR) );
+			result = vkGetPhysicalDeviceSurfaceFormatsKHR(_physicalDevice, _surface, &_outNum, _outFormats);
+		}
+		while (VK_INCOMPLETE == result);
+
+		if (VK_SUCCESS != result
+		||  0 == _outNum)
+		{
+			bx::free(g_allocator, _outFormats);
+			_outFormats = NULL;
+			_outNum     = 0;
+
+			return VK_SUCCESS == result ? VK_ERROR_INITIALIZATION_FAILED : result;
+		}
+
+		return VK_SUCCESS;
+	}
+
 	void setImageMemoryBarrier(
 		  VkCommandBuffer _commandBuffer
 		, VkImage _image
@@ -2813,13 +2855,11 @@ VK_IMPORT_DEVICE
 						g_caps.colorSpace[ColorSpace::Srgb] = true;
 
 						uint32_t numSurfaceFormats;
-						result = vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, surface, &numSurfaceFormats, NULL);
+						VkSurfaceFormatKHR* surfaceFormats;
+						result = getSurfaceFormats(m_physicalDevice, surface, numSurfaceFormats, surfaceFormats);
 
 						if (VK_SUCCESS == result)
 						{
-							VkSurfaceFormatKHR* surfaceFormats = (VkSurfaceFormatKHR*)BX_STACK_ALLOC(numSurfaceFormats * sizeof(VkSurfaceFormatKHR) );
-							result = vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, surface, &numSurfaceFormats, surfaceFormats);
-
 							for (uint32_t sfidx = 0; sfidx < numSurfaceFormats; ++sfidx)
 							{
 								const VkSurfaceFormatKHR& surfaceFormat = surfaceFormats[sfidx];
@@ -2863,6 +2903,8 @@ VK_IMPORT_DEVICE
 									}
 								}
 							}
+
+							bx::free(g_allocator, surfaceFormats);
 						}
 					}
 				}
@@ -11153,7 +11195,7 @@ VK_DESTROY
 
 		const uint32_t swapBufferCount = bx::clamp<uint32_t>(m_desc.numBackBuffers, minSwapBufferCount, maxSwapBufferCount);
 
-		const bool srgb = !!(m_desc.flags & BGFX_SWAP_CHAIN_SRGB_BACKBUFFER);
+		bool srgb = !!(m_desc.flags & BGFX_SWAP_CHAIN_SRGB_BACKBUFFER);
 
 		const ColorSpace::Enum colorSpace = getColorSpace(m_desc);
 		const VkColorSpaceKHR wantColorSpace = s_colorSpace[colorSpace];
@@ -11176,6 +11218,24 @@ VK_DESTROY
 
 		m_colorFormat = findSurfaceFormat(m_desc.formatColor, surfaceColorSpace, srgb);
 		m_depthFormat = bgfx::TextureFormat::UnknownDepth;
+
+		if (TextureFormat::Count == m_colorFormat
+		&&  srgb)
+		{
+			// The surface has no sRGB format. Presenting linear is better than
+			// failing: at init the swap chain would not exist, and on a resize it
+			// would be recreated (and fail) every frame.
+			m_colorFormat = findSurfaceFormat(m_desc.formatColor, surfaceColorSpace, false);
+
+			if (TextureFormat::Count != m_colorFormat)
+			{
+				BX_WARN(false
+					, "Create swapchain: Surface has no sRGB format, using linear %s instead."
+					, bimg::getName(bimg::TextureFormat::Enum(m_colorFormat) )
+					);
+				srgb = false;
+			}
+		}
 
 		if (TextureFormat::Count == m_colorFormat)
 		{
@@ -12018,31 +12078,8 @@ VK_DESTROY
 		return true;
 	}
 
-	TextureFormat::Enum SwapChainVK::findSurfaceFormat(TextureFormat::Enum _format, VkColorSpaceKHR _colorSpace, bool _srgb)
+	static TextureFormat::Enum selectSurfaceFormat(const VkSurfaceFormatKHR* surfaceFormats, uint32_t numSurfaceFormats, TextureFormat::Enum _format, VkColorSpaceKHR _colorSpace, bool _srgb)
 	{
-		BGFX_PROFILER_SCOPE("SwapChainVK::findSurfaceFormat", kColorFrame);
-
-		const VkPhysicalDevice physicalDevice = s_renderVK->m_physicalDevice;
-
-		uint32_t numSurfaceFormats;
-		VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, m_surface, &numSurfaceFormats, NULL);
-
-		if (VK_SUCCESS != result
-		||  0 == numSurfaceFormats)
-		{
-			BX_TRACE("findSurfaceFormat error: vkGetPhysicalDeviceSurfaceFormatsKHR failed %d: %s.", result, getName(result) );
-			return _format;
-		}
-
-		VkSurfaceFormatKHR* surfaceFormats = (VkSurfaceFormatKHR*)BX_STACK_ALLOC(numSurfaceFormats * sizeof(VkSurfaceFormatKHR) );
-		result = vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, m_surface, &numSurfaceFormats, surfaceFormats);
-
-		if (VK_SUCCESS != result)
-		{
-			BX_TRACE("findSurfaceFormat error: vkGetPhysicalDeviceSurfaceFormatsKHR failed %d: %s.", result, getName(result) );
-			return _format;
-		}
-
 		if (1 == numSurfaceFormats
 		&&  VK_FORMAT_UNDEFINED == surfaceFormats[0].format)
 		{
@@ -12118,6 +12155,26 @@ VK_DESTROY
 
 		BX_TRACE("findSurfaceFormat error: No supported surface format found.");
 		return TextureFormat::Count;
+	}
+
+	TextureFormat::Enum SwapChainVK::findSurfaceFormat(TextureFormat::Enum _format, VkColorSpaceKHR _colorSpace, bool _srgb)
+	{
+		BGFX_PROFILER_SCOPE("SwapChainVK::findSurfaceFormat", kColorFrame);
+
+		uint32_t numSurfaceFormats;
+		VkSurfaceFormatKHR* surfaceFormats;
+		const VkResult result = getSurfaceFormats(s_renderVK->m_physicalDevice, m_surface, numSurfaceFormats, surfaceFormats);
+
+		if (VK_SUCCESS != result)
+		{
+			BX_TRACE("findSurfaceFormat error: vkGetPhysicalDeviceSurfaceFormatsKHR failed %d: %s.", result, getName(result) );
+			return _format;
+		}
+
+		const TextureFormat::Enum format = selectSurfaceFormat(surfaceFormats, numSurfaceFormats, _format, _colorSpace, _srgb);
+		bx::free(g_allocator, surfaceFormats);
+
+		return format;
 	}
 
 	void SwapChainVK::checkSurfaceTransform()
