@@ -4381,6 +4381,15 @@ namespace bgfx { namespace gl
 			GL_CHECK(glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE) );
 
 			ProgramGL& program = m_program[_blitter.m_program.idx];
+			if (0 == program.m_id)
+			{
+				// zbgfx (labelle-bgfx#171): the embedded debug-text program
+				// was not built (`setNonFatalGlShaderErrors`), so its sampler
+				// and predefined uniforms were never set up. `dbgTextRender`
+				// skips the draw too.
+				return;
+			}
+
 			setProgram(program.m_id);
 			setUniform1i(program.m_sampler[0], 0);
 
@@ -4420,7 +4429,10 @@ namespace bgfx { namespace gl
 		void dbgTextRender(TextVideoMemBlitter& _blitter, uint32_t _numIndices) override
 		{
 			const uint32_t numVertices = _numIndices*4/6;
-			if (0 < numVertices)
+			// zbgfx (labelle-bgfx#171): skip the draw when the debug-text
+			// program was not built (`setNonFatalGlShaderErrors`).
+			if (0 < numVertices
+			&&  0 != m_program[_blitter.m_program.idx].m_id)
 			{
 				m_indexBuffers[_blitter.m_ib->handle.idx].update(0, _numIndices*2, _blitter.m_ib->data);
 				m_vertexBuffers[_blitter.m_vb->handle.idx].update(0, numVertices*_blitter.m_layout.m_stride, _blitter.m_vb->data);
@@ -8464,7 +8476,7 @@ namespace bgfx { namespace gl
 					// and draw nothing. Traced in every build, not only with
 					// `BGFX_CONFIG_DEBUG`, so the compiler log reaches the
 					// callback.
-					bgfx::trace(__FILE__, uint16_t(__LINE__), "Failed to compile shader. %d: %s\n", compiled, log);
+					bgfx::trace(__FILE__, uint16_t(__LINE__), "BGFX Failed to compile shader. %d: %s\n", compiled, log);
 				}
 				else
 				{

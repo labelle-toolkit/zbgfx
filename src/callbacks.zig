@@ -223,7 +223,13 @@ pub const DefaultZigCallbackVTable = struct {
 
         var buff: [1024]u8 = undefined;
         const len = formatTrace(&buff, buff.len, _format, va_list);
-        const msg = buff[bgfx_string.len .. @as(usize, @intCast(len)) - 1];
+        if (len <= 0) return;
+        // `bx::vsnprintf` returns the untruncated length, which can exceed
+        // `buff` (e.g. a long GLSL compiler log); the output is truncated and
+        // NUL-terminated at `buff.len - 1`.
+        var msg: []const u8 = buff[0..@min(@as(usize, @intCast(len)), buff.len - 1)];
+        if (std.mem.startsWith(u8, msg, bgfx_string)) msg = msg[bgfx_string.len..];
+        msg = std.mem.trimEnd(u8, msg, "\n");
 
         log.debug("{s}", .{msg});
     }

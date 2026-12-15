@@ -3529,7 +3529,11 @@ namespace bgfx
 	///
 	/// @param[in] _handle Program handle.
 	///
-	/// @returns The program's status. An invalid handle reads `Failed`.
+	/// @returns The program's status. `BGFX_INVALID_HANDLE` (or any index
+	///   past `BGFX_CONFIG_MAX_PROGRAMS`) reads `Failed`; an index that was
+	///   never allocated reads `Pending`. Query a handle only while it is
+	///   alive: a destroyed handle keeps its last status until the index is
+	///   reused, and then reads the new program's status.
 	///
 	ProgramStatus::Enum getProgramStatus(ProgramHandle _handle);
 

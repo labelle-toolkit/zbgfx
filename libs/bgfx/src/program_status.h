@@ -77,7 +77,7 @@ namespace bgfx
 			uint32_t generation;
 			do
 			{
-				old        = m_entry[_idx];
+				old        = bx::atomicLoad<int32_t>(&m_entry[_idx]);
 				generation = (generationOf(old) + 1) & kGenerationMask;
 			}
 			while (old != bx::atomicCompareAndSwap<int32_t>(&m_entry[_idx], old, pack(generation, Pending) ) );
@@ -118,8 +118,7 @@ namespace bgfx
 				return Failed;
 			}
 
-			// An atomic read: bx has no plain atomic load.
-			const int32_t entry = bx::atomicFetchAndAdd<int32_t>(const_cast<volatile int32_t*>(&m_entry[_idx]), 0);
+			const int32_t entry = bx::atomicLoad<int32_t>(&m_entry[_idx]);
 			return Enum(entry & 3);
 		}
 
