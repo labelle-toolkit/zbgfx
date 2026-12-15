@@ -3555,6 +3555,17 @@ namespace bgfx { namespace gl
 				return;
 			}
 
+			// Same for a failed vertex/compute shader. Checked here, before
+			// `ProgramGL::create` consults the program binary cache: a cached
+			// binary keyed by the source hash would otherwise link without the
+			// failed stage and report `Ok`.
+			if (0 == m_shaders[_vsh.idx].m_id)
+			{
+				BX_TRACE("Program create: vertex/compute shader %d has no GL shader; program %d not built.", _vsh.idx, _handle.idx);
+				programCreateFailed(_handle);
+				return;
+			}
+
 			ShaderGL dummyFragmentShader;
 			program.create(m_shaders[_vsh.idx], isValid(_fsh) ? m_shaders[_fsh.idx] : dummyFragmentShader);
 
