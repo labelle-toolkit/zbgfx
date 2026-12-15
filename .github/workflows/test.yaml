@@ -14,6 +14,7 @@ on:
       - "examples/**"
       - "libs/**"
       - "tools/**"
+      - "tests/**"
       - "build.zig"
       - "build.zig.zon"
 
@@ -25,6 +26,7 @@ on:
       - "examples/**"
       - "libs/**"
       - "tools/**"
+      - "tests/**"
       - "build.zig"
       - "build.zig.zon"
 
@@ -37,7 +39,7 @@ jobs:
   validation:
     name: Validation
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -49,6 +51,10 @@ jobs:
 
       - name: Lint
         run: zig fmt --check . --exclude libs/
+
+      # Host-only C++ tests (Vulkan surface rotation, program status); no GPU.
+      - name: Test
+        run: zig build test --summary all
 
   android-bx:
     needs: ["validation"]
