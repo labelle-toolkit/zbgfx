@@ -75,6 +75,15 @@ namespace bgfx
 
 	void trace(const char* _filePath, uint16_t _line, const char* _format, ...);
 
+	/// zbgfx (labelle-bgfx#171): called by a renderer, on the render thread,
+	/// when it could not build the program at `_handle`. Only valid inside the
+	/// renderer's `createProgram`: it applies to the generation of the
+	/// `CreateProgram` command being processed. See `program_status.h`.
+	void programCreateFailed(ProgramHandle _handle);
+
+	/// zbgfx (labelle-bgfx#171): see `setNonFatalGlShaderErrors`.
+	extern bool g_nonFatalGlShaderErrors;
+
 	inline bool operator==(const VertexLayoutHandle& _lhs, const VertexLayoutHandle& _rhs) { return _lhs.idx == _rhs.idx; }
 	inline bool operator==(const UniformHandle& _lhs,    const UniformHandle&    _rhs) { return _lhs.idx == _rhs.idx; }
 }
@@ -144,6 +153,7 @@ namespace bgfx
 #include <bx/timer.h>
 
 #include <bimg/bimg.h>
+#include "program_status.h"
 #include "shader.h"
 #include "vertexlayout.h"
 #include "version.h"
@@ -7927,6 +7937,7 @@ namespace bgfx
 					pr.m_vsh = _vsh;
 					pr.m_fsh = _fsh;
 					pr.m_refCount = 1;
+					const uint32_t statusGeneration = m_programStatus.reset(handle.idx);
 
 					const uint32_t key = uint32_t(_fsh.idx<<16)|_vsh.idx;
 					bool ok = m_programHashMap.insert(key, handle.idx);
@@ -7936,6 +7947,7 @@ namespace bgfx
 					cmdbuf.write(handle);
 					cmdbuf.write(_vsh);
 					cmdbuf.write(_fsh);
+					cmdbuf.write(statusGeneration);
 				}
 			}
 
@@ -7979,6 +7991,7 @@ namespace bgfx
 					ShaderHandle fsh = BGFX_INVALID_HANDLE;
 					pr.m_fsh = fsh;
 					pr.m_refCount = 1;
+					const uint32_t statusGeneration = m_programStatus.reset(handle.idx);
 
 					const uint32_t key = uint32_t(_vsh.idx);
 					bool ok = m_programHashMap.insert(key, handle.idx);
@@ -7988,6 +8001,7 @@ namespace bgfx
 					cmdbuf.write(handle);
 					cmdbuf.write(_vsh);
 					cmdbuf.write(fsh);
+					cmdbuf.write(statusGeneration);
 				}
 			}
 
@@ -7997,6 +8011,13 @@ namespace bgfx
 			}
 
 			return handle;
+		}
+
+		/// zbgfx (labelle-bgfx#171): see `program_status.h`. No lock: the
+		/// table is atomic, and an unknown handle reads as `Failed`.
+		ProgramStatus::Enum getProgramStatus(ProgramHandle _handle) const
+		{
+			return ProgramStatus::Enum(m_programStatus.get(_handle.idx) );
 		}
 
 		BGFX_API_FUNC(void destroyProgram(ProgramHandle _handle) )
@@ -9607,6 +9628,11 @@ namespace bgfx
 		typedef bx::HandleHashMapT<BGFX_CONFIG_MAX_PROGRAMS*2> ProgramHashMap;
 		ProgramHashMap m_programHashMap;
 		ProgramRef     m_programRef[BGFX_CONFIG_MAX_PROGRAMS];
+		// zbgfx (labelle-bgfx#171): see `program_status.h`.
+		ProgramStatusTable<BGFX_CONFIG_MAX_PROGRAMS> m_programStatus;
+		// Render thread only: the generation of the `CreateProgram` command
+		// being processed, for `programCreateFailed`.
+		uint32_t m_programCreateGeneration = 0;
 
 		HandleArenaT<TextureRef, BGFX_CONFIG_MAX_TEXTURES> m_textureRef;
 		HandleArenaT<FrameBufferRef, BGFX_CONFIG_MAX_FRAME_BUFFERS> m_frameBufferRef;

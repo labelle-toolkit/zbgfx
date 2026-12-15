@@ -3537,8 +3537,42 @@ namespace bgfx { namespace gl
 
 		void createProgram(ProgramHandle _handle, ShaderHandle _vsh, ShaderHandle _fsh) override
 		{
+			// The arena slot is allocated even when the program is not built:
+			// `submit` reads `m_id` through it and `destroyProgram` releases it.
+			ProgramGL& program = m_program.alloc(_handle.idx);
+
+			// zbgfx (labelle-bgfx#171): a fragment shader that failed to compile
+			// (`setNonFatalGlShaderErrors`) or to be created has a
+			// zero id. `ProgramGL::create` would treat it like "no fragment
+			// stage" and link the vertex shader alone, which desktop GL accepts
+			// and then draws with undefined output. Leave the program unbuilt
+			// (id 0) instead, so `submit` skips it, and report it.
+			if (isValid(_fsh)
+			&&  0 == m_shaders[_fsh.idx].m_id)
+			{
+				BX_TRACE("Program create: fragment shader %d has no GL shader; program %d not built.", _fsh.idx, _handle.idx);
+				programCreateFailed(_handle);
+				return;
+			}
+
+			// Same for a failed vertex/compute shader. Checked here, before
+			// `ProgramGL::create` consults the program binary cache: a cached
+			// binary keyed by the source hash would otherwise link without the
+			// failed stage and report `Ok`.
+			if (0 == m_shaders[_vsh.idx].m_id)
+			{
+				BX_TRACE("Program create: vertex/compute shader %d has no GL shader; program %d not built.", _vsh.idx, _handle.idx);
+				programCreateFailed(_handle);
+				return;
+			}
+
 			ShaderGL dummyFragmentShader;
-			m_program.alloc(_handle.idx).create(m_shaders[_vsh.idx], isValid(_fsh) ? m_shaders[_fsh.idx] : dummyFragmentShader);
+			program.create(m_shaders[_vsh.idx], isValid(_fsh) ? m_shaders[_fsh.idx] : dummyFragmentShader);
+
+			if (0 == program.m_id)
+			{
+				programCreateFailed(_handle);
+			}
 		}
 
 		void destroyProgram(ProgramHandle _handle) override
@@ -4266,7 +4300,12 @@ namespace bgfx { namespace gl
 				break;
 
 			case Handle::Shader:
-				GL_CHECK(glObjectLabel(GL_SHADER, m_shaders[_handle.idx].m_id, len, _name) );
+				// zbgfx (labelle-bgfx#171): a shader that failed to compile
+				// (`setNonFatalGlShaderErrors`) has no GL object to label.
+				if (0 != m_shaders[_handle.idx].m_id)
+				{
+					GL_CHECK(glObjectLabel(GL_SHADER, m_shaders[_handle.idx].m_id, len, _name) );
+				}
 				break;
 
 			case Handle::Texture:
@@ -4353,6 +4392,15 @@ namespace bgfx { namespace gl
 			GL_CHECK(glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE) );
 
 			ProgramGL& program = m_program[_blitter.m_program.idx];
+			if (0 == program.m_id)
+			{
+				// zbgfx (labelle-bgfx#171): the embedded debug-text program
+				// was not built (`setNonFatalGlShaderErrors`), so its sampler
+				// and predefined uniforms were never set up. `dbgTextRender`
+				// skips the draw too.
+				return;
+			}
+
 			setProgram(program.m_id);
 			setUniform1i(program.m_sampler[0], 0);
 
@@ -4392,7 +4440,10 @@ namespace bgfx { namespace gl
 		void dbgTextRender(TextVideoMemBlitter& _blitter, uint32_t _numIndices) override
 		{
 			const uint32_t numVertices = _numIndices*4/6;
-			if (0 < numVertices)
+			// zbgfx (labelle-bgfx#171): skip the draw when the debug-text
+			// program was not built (`setNonFatalGlShaderErrors`).
+			if (0 < numVertices
+			&&  0 != m_program[_blitter.m_program.idx].m_id)
 			{
 				m_indexBuffers[_blitter.m_ib->handle.idx].update(0, _numIndices*2, _blitter.m_ib->data);
 				m_vertexBuffers[_blitter.m_vb->handle.idx].update(0, numVertices*_blitter.m_layout.m_stride, _blitter.m_vb->data);
@@ -5585,6 +5636,14 @@ namespace bgfx { namespace gl
 				GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, vb.m_id) );
 
 				ProgramGL& program = m_program[_clearQuad.m_program[numMrt-1].idx];
+				if (0 == program.m_id)
+				{
+					// zbgfx (labelle-bgfx#171): the embedded `fs_clear<N>`
+					// program was not built (`setNonFatalGlShaderErrors`).
+					// Skip the MRT clear instead of drawing with no program.
+					return;
+				}
+
 				setProgram(program.m_id);
 				program.bindAttributesBegin();
 				program.bindAttributes(layout, 0);
@@ -6155,7 +6214,18 @@ namespace bgfx { namespace gl
 		BX_TRACE("Program create: GL%d: GL%d, GL%d", m_id, _vsh.m_id, _fsh.m_id);
 
 		const uint64_t id = (uint64_t(_vsh.m_hash)<<32) | _fsh.m_hash;
-		const bool cached = s_renderGL->programFetchFromCache(m_id, id);
+		bool cached = s_renderGL->programFetchFromCache(m_id, id);
+
+		if (cached)
+		{
+			// zbgfx (labelle-bgfx#171): `programFetchFromCache` returns true
+			// when the cache has an entry, even if reading it or
+			// `glProgramBinary` failed. Link from the shaders in that case,
+			// so an unlinked program is never kept with a nonzero id.
+			GLint linked = 0;
+			GL_CHECK(glGetProgramiv(m_id, GL_LINK_STATUS, &linked) );
+			cached = 0 != linked;
+		}
 
 		if (!cached)
 		{
@@ -8410,7 +8480,19 @@ namespace bgfx { namespace gl
 
 				GL_CHECK(glDeleteShader(m_id) );
 				m_id = 0;
-				BGFX_FATAL(false, bgfx::Fatal::InvalidShader, "Failed to compile shader. %d: %s", compiled, log);
+				if (g_nonFatalGlShaderErrors)
+				{
+					// zbgfx (labelle-bgfx#171): leave the shader at id 0.
+					// Programs built from it report `ProgramStatus::Failed`
+					// and draw nothing. Traced in every build, not only with
+					// `BGFX_CONFIG_DEBUG`, so the compiler log reaches the
+					// callback.
+					bgfx::trace(__FILE__, uint16_t(__LINE__), "BGFX Failed to compile shader. %d: %s\n", compiled, log);
+				}
+				else
+				{
+					BGFX_FATAL(false, bgfx::Fatal::InvalidShader, "Failed to compile shader. %d: %s", compiled, log);
+				}
 			}
 			else if (BX_ENABLED(BGFX_CONFIG_DEBUG)
 				 &&  s_extension[Extension::ANGLE_translated_shader_source].m_supported
@@ -10425,7 +10507,11 @@ namespace bgfx { namespace gl
 						BGFX_GL_PROFILER_BEGIN(view, kColorCompute);
 					}
 
-					if (computeSupported)
+					// zbgfx (labelle-bgfx#171): skip a compute program that
+					// was not built, like the draw path does, instead of
+					// dispatching with no program bound.
+					if (computeSupported
+					&&  0 != m_program[key.m_program.idx].m_id)
 					{
 						const RenderCompute& compute = renderItem.compute;
 
