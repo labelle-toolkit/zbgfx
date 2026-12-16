@@ -268,7 +268,14 @@ pub fn build(b: *std.Build) !void {
     bgfx.root_module.addIncludePath(b.path("includes"));
 
     if (target.result.isDarwinLibC()) {
-        bgfx.root_module.addCMacro("INFINITY", "(__builtin_inff())"); // TODO: WHY????
+        // macOS 27.2 SDK: in a C++20 build <math.h> leaves INFINITY/NAN to
+        // <float.h> (`__need_infinity_nan`), and Zig's libc++ <float.h>
+        // include guard swallows that request once bgfx has included
+        // <float.h> first. Metal's headers, simd/math.h and metal-cpp then
+        // fail with "use of undeclared identifier". Define both up front with
+        // clang's own spelling (labelle-toolkit/labelle-assembler#833).
+        bgfx.root_module.addCMacro("INFINITY", "(__builtin_inff())");
+        bgfx.root_module.addCMacro("NAN", "(__builtin_nanf(\"\"))");
 
         bgfx.root_module.linkFramework("Cocoa", .{ .needed = true });
         bgfx.root_module.linkFramework("IOKit", .{ .needed = true });
@@ -286,16 +293,8 @@ pub fn build(b: *std.Build) !void {
         }
     }
 
-    // macOS 27.2 SDK: <math.h> stopped defining INFINITY/NAN in this build
-    // and Zig's libc++ <float.h> guard swallows its fallback request, so the
-    // Metal headers fail to compile. Force-include a header that fills them
-    // in only when missing. See src/darwin/zbgfx_darwin_math.h and
-    // labelle-toolkit/labelle-assembler#833.
-    const darwin_cxx_options = cxx_options ++ [_][]const u8{ "-include", "zbgfx_darwin_math.h" };
-    if (target.result.isDarwinLibC()) bgfx.root_module.addIncludePath(b.path("src/darwin"));
-
     bgfx.root_module.addCSourceFiles(.{
-        .flags = if (target.result.isDarwinLibC()) &darwin_cxx_options else &cxx_options,
+        .flags = &cxx_options,
         .language = if (target.result.isDarwinLibC()) .objective_cpp else null,
         .files = &[_][]const u8{
             "libs/bgfx/src/amalgamated.cpp",
