@@ -9,20 +9,24 @@ on:
       - main
     paths:
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "src/**"
       - "examples/**"
       - "libs/**"
       - "tools/**"
+      - "tests/**"
       - "build.zig"
       - "build.zig.zon"
 
   push:
     paths:
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "src/**"
       - "examples/**"
       - "libs/**"
       - "tools/**"
+      - "tests/**"
       - "build.zig"
       - "build.zig.zon"
 
@@ -35,7 +39,7 @@ jobs:
   validation:
     name: Validation
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -44,9 +48,40 @@ jobs:
 
       - name: Install Zig
         uses: mlugg/setup-zig@v2
-      
+
       - name: Lint
         run: zig fmt --check . --exclude libs/
+
+      # Host-only C++ tests (Vulkan surface rotation, program status); no GPU.
+      - name: Test
+        run: zig build test --summary all
+
+  android-bx:
+    needs: ["validation"]
+    name: "Android bx compile check (API 28 and 34)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: false
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
+
+      - name: Set up Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      # Bionic gates some declarations on __ANDROID_API__, so check bx at the
+      # apps' minSdk (28) as well as at 34.
+      - name: Compile bx against the NDK headers
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: .github/scripts/android-bx-check.sh 28 34
 
   build-examples:
     needs: ["validation"]
@@ -68,7 +103,9 @@ jobs:
           submodules: false
 
       - if: matrix.os == 'linux-large'
-        run: sudo ln -s /usr/lib/x86_64-linux-gnu/libX11.so.6 /usr/lib/x86_64-linux-gnu/libX11.so
+        run: |
+          sudo ln -s /usr/lib/x86_64-linux-gnu/libX11.so.6 /usr/lib/x86_64-linux-gnu/libX11.so
+          sudo apt install libgl-dev
 
       - name: Install Zig
         uses: mlugg/setup-zig@v2
@@ -78,4 +115,3 @@ jobs:
       - name: Build examples
         shell: bash
         run: cd examples/ && zig build
-

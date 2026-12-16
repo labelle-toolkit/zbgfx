@@ -377,6 +377,30 @@ pub const DebugFlags_Text: DebugFlags                   = 0x00000008;
 /// Enable profiler. This causes per-view statistics to be collected, available through `bgfx::Stats::ViewStats`. This is unrelated to the profiler functions in `bgfx::CallbackI`.
 pub const DebugFlags_Profiler: DebugFlags               = 0x00000010;
 
+pub const DiagnosticFlags = u32;
+/// No diagnostics.
+pub const DiagnosticFlags_None: DiagnosticFlags                   = 0x00000000;
+
+/// Report informational debug layer messages, not only warnings and errors.
+/// Requires `Init::debug`.
+pub const DiagnosticFlags_Verbose: DiagnosticFlags                = 0x00000001;
+
+/// Enable GPU-based validation (D3D12 GPU-based validation, Vulkan GPU-assisted
+/// validation). Requires `Init::debug`.
+pub const DiagnosticFlags_GpuValidation: DiagnosticFlags          = 0x00000002;
+
+/// Enable queue synchronization validation (D3D12 synchronized command queue
+/// validation, Vulkan synchronization validation). Requires `Init::debug`.
+pub const DiagnosticFlags_SyncValidation: DiagnosticFlags         = 0x00000004;
+
+/// Wait for the GPU to finish each submitted command buffer before recording
+/// the next one.
+pub const DiagnosticFlags_Serialize: DiagnosticFlags              = 0x00000008;
+
+/// Check that the type of every fragment shader output a draw call writes matches
+/// the frame buffer attachment it's written to. Requires `Init::debug`.
+pub const DiagnosticFlags_DrawValidation: DiagnosticFlags         = 0x00000010;
+
 pub const BufferFlags = u16;
 pub const BufferFlags_None: BufferFlags                   = 0x0000;
 
@@ -417,6 +441,11 @@ pub const TextureFlags_BlitDst: TextureFlags                = 0x0000400000000000
 /// Texture will be used for read back from GPU.
 pub const TextureFlags_ReadBack: TextureFlags               = 0x0000800000000000;
 
+/// Render target's contents are kept only within a render pass:
+/// not loaded, not stored (a multisampled one is still resolved).
+/// Its memory is not allocated where the renderer can do without it.
+pub const TextureFlags_RtTransient: TextureFlags            = 0x0000010000000000;
+
 /// Texture is shared with other device or other process.
 pub const TextureFlags_ExternalShared: TextureFlags         = 0x0001000000000000;
 
@@ -448,6 +477,8 @@ pub const TextureFlags_RtMsaaMask: TextureFlags             = 0x0000007000000000
 pub const TextureFlags_RtWriteOnly: TextureFlags            = 0x0000008000000000;
 pub const TextureFlags_RtShift: TextureFlags                = 36;
 pub const TextureFlags_RtMask: TextureFlags                 = 0x000000f000000000;
+pub const TextureFlags_MipCountShift: TextureFlags          = 49;
+pub const TextureFlags_MipCountMask: TextureFlags           = 0x003e000000000000;
 
 pub const SamplerFlags = u32;
 /// Wrap U mode: Mirror
@@ -600,6 +631,14 @@ pub const ResetFlags_Suspend: ResetFlags                = 0x00080000;
 
 /// Transparent backbuffer. Availability depends on: `BGFX_CAPS_TRANSPARENT_BACKBUFFER`.
 pub const ResetFlags_TransparentBackbuffer: ResetFlags  = 0x00100000;
+
+/// Enable low latency mode (NVIDIA Reflex). Availability depends on: `BGFX_CAPS_LOW_LATENCY`.
+pub const ResetFlags_LowLatencyOn: ResetFlags           = 0x00000400;
+
+/// Enable low latency mode, and keep GPU clocks high even when GPU is mostly idle. Availability depends on: `BGFX_CAPS_LOW_LATENCY`.
+pub const ResetFlags_LowLatencyBoost: ResetFlags        = 0x00000800;
+pub const ResetFlags_LowLatencyShift: ResetFlags        = 10;
+pub const ResetFlags_LowLatencyMask: ResetFlags         = 0x00000c00;
 pub const ResetFlags_FullscreenShift: ResetFlags        = 0;
 pub const ResetFlags_FullscreenMask: ResetFlags         = 0x00000001;
 pub const ResetFlags_ReservedShift: ResetFlags          = 31;
@@ -671,41 +710,50 @@ pub const CapsFlags_ImageRw: CapsFlags                = 0x0000000000000100;
 /// 32-bit indices are supported.
 pub const CapsFlags_Index32: CapsFlags                = 0x0000000000000200;
 
+/// Low latency mode (NVIDIA Reflex) is supported.
+pub const CapsFlags_LowLatency: CapsFlags             = 0x0000000000000400;
+
 /// PrimitiveID is available in fragment shader.
-pub const CapsFlags_PrimitiveId: CapsFlags            = 0x0000000000000400;
+pub const CapsFlags_PrimitiveId: CapsFlags            = 0x0000000000000800;
 
 /// Renderer is on separate thread.
-pub const CapsFlags_RendererMultithreaded: CapsFlags  = 0x0000000000000800;
+pub const CapsFlags_RendererMultithreaded: CapsFlags  = 0x0000000000001000;
+
+/// 16-bit floats are supported in shaders.
+pub const CapsFlags_ShaderF16: CapsFlags              = 0x0000000000002000;
 
 /// Multiple windows are supported.
-pub const CapsFlags_SwapChain: CapsFlags              = 0x0000000000001000;
+pub const CapsFlags_SwapChain: CapsFlags              = 0x0000000000004000;
+
+/// Transient textures whose uses don't overlap share memory.
+pub const CapsFlags_TextureAliasing: CapsFlags        = 0x0000000000008000;
 
 /// Cubemap texture array is supported.
-pub const CapsFlags_TextureCubeArray: CapsFlags       = 0x0000000000002000;
+pub const CapsFlags_TextureCubeArray: CapsFlags       = 0x0000000000010000;
 
 /// CPU direct access to GPU texture memory.
-pub const CapsFlags_TextureDirectAccess: CapsFlags    = 0x0000000000004000;
+pub const CapsFlags_TextureDirectAccess: CapsFlags    = 0x0000000000020000;
 
 /// External texture is supported.
-pub const CapsFlags_TextureExternal: CapsFlags        = 0x0000000000008000;
+pub const CapsFlags_TextureExternal: CapsFlags        = 0x0000000000040000;
 
 /// External shared texture is supported.
-pub const CapsFlags_TextureExternalShared: CapsFlags  = 0x0000000000010000;
+pub const CapsFlags_TextureExternalShared: CapsFlags  = 0x0000000000080000;
 
 /// Transparent back buffer supported.
-pub const CapsFlags_TransparentBackbuffer: CapsFlags  = 0x0000000000020000;
+pub const CapsFlags_TransparentBackbuffer: CapsFlags  = 0x0000000000100000;
 
 /// Variable Rate Shading
-pub const CapsFlags_VariableRateShading: CapsFlags    = 0x0000000000040000;
+pub const CapsFlags_VariableRateShading: CapsFlags    = 0x0000000000200000;
 
 /// Vertex attribute 10_10_10_2 is supported.
-pub const CapsFlags_VertexAttribUint10: CapsFlags     = 0x0000000000080000;
+pub const CapsFlags_VertexAttribUint10: CapsFlags     = 0x0000000000400000;
 
 /// Hardware video decode is supported.
-pub const CapsFlags_VideoDecode: CapsFlags            = 0x0000000000100000;
+pub const CapsFlags_VideoDecode: CapsFlags            = 0x0000000000800000;
 
 /// Viewport layer is available in vertex shader.
-pub const CapsFlags_ViewportLayerArray: CapsFlags     = 0x0000000000200000;
+pub const CapsFlags_ViewportLayerArray: CapsFlags     = 0x0000000001000000;
 
 pub const CapsFormatFlags = u32;
 /// Texture format is not supported.
@@ -750,20 +798,32 @@ pub const CapsFormatFlags_TextureImageWrite: CapsFormatFlags      = 0x00000800;
 /// Texture format can be used as frame buffer.
 pub const CapsFormatFlags_TextureFramebuffer: CapsFormatFlags     = 0x00001000;
 
-/// Texture format can be used as MSAA frame buffer.
-pub const CapsFormatFlags_TextureFramebufferMsaa: CapsFormatFlags = 0x00002000;
-
 /// Texture can be sampled as MSAA.
-pub const CapsFormatFlags_TextureMsaa: CapsFormatFlags            = 0x00004000;
+pub const CapsFormatFlags_TextureMsaa: CapsFormatFlags            = 0x00002000;
 
 /// Texture format supports auto-generated mips.
-pub const CapsFormatFlags_TextureMipAutogen: CapsFormatFlags      = 0x00008000;
+pub const CapsFormatFlags_TextureMipAutogen: CapsFormatFlags      = 0x00004000;
 
 /// Texture format can be used as back buffer format.
-pub const CapsFormatFlags_TextureBackbuffer: CapsFormatFlags      = 0x00010000;
+pub const CapsFormatFlags_TextureBackbuffer: CapsFormatFlags      = 0x00008000;
 
 /// Texture format can be used as video decode destination.
-pub const CapsFormatFlags_TextureVideoDecodeDst: CapsFormatFlags  = 0x00020000;
+pub const CapsFormatFlags_TextureVideoDecodeDst: CapsFormatFlags  = 0x00010000;
+
+/// Texture format can be used as MSAA frame buffer with 2 samples.
+pub const CapsFormatFlags_TextureFramebufferMsaaX2: CapsFormatFlags = 0x00020000;
+
+/// Texture format can be used as MSAA frame buffer with 4 samples.
+pub const CapsFormatFlags_TextureFramebufferMsaaX4: CapsFormatFlags = 0x00040000;
+
+/// Texture format can be used as MSAA frame buffer with 8 samples.
+pub const CapsFormatFlags_TextureFramebufferMsaaX8: CapsFormatFlags = 0x00080000;
+
+/// Texture format can be used as MSAA frame buffer with 16 samples.
+pub const CapsFormatFlags_TextureFramebufferMsaaX16: CapsFormatFlags = 0x00100000;
+
+/// Texture format can be used as MSAA frame buffer with any sample count.
+pub const CapsFormatFlags_TextureFramebufferMsaa: CapsFormatFlags = 0x001e0000;
 
 pub const CapsVideoCodecFlags = u32;
 /// Video codec is not supported.
@@ -854,17 +914,26 @@ pub const PciIdFlags_Amd: PciIdFlags                    = 0x1002;
 /// Apple adapter.
 pub const PciIdFlags_Apple: PciIdFlags                  = 0x106b;
 
+/// ARM adapter.
+pub const PciIdFlags_Arm: PciIdFlags                    = 0x13b5;
+
+/// Google adapter.
+pub const PciIdFlags_Google: PciIdFlags                 = 0x1ae0;
+
+/// Imagination adapter.
+pub const PciIdFlags_Imagination: PciIdFlags            = 0x1010;
+
 /// Intel adapter.
 pub const PciIdFlags_Intel: PciIdFlags                  = 0x8086;
-
-/// NVIDIA adapter.
-pub const PciIdFlags_Nvidia: PciIdFlags                 = 0x10de;
 
 /// Microsoft adapter.
 pub const PciIdFlags_Microsoft: PciIdFlags              = 0x1414;
 
-/// ARM adapter.
-pub const PciIdFlags_Arm: PciIdFlags                    = 0x13b5;
+/// NVIDIA adapter.
+pub const PciIdFlags_Nvidia: PciIdFlags                 = 0x10de;
+
+/// Qualcomm adapter.
+pub const PciIdFlags_Qualcomm: PciIdFlags               = 0x5143;
 
 pub const CubeMapFlags = u32;
 /// Cubemap +x.
@@ -1422,6 +1491,29 @@ pub const UniformFreq = enum(c_int) {
     Count
 };
 
+pub const ColorSpace = enum(c_int) {
+    /// sRGB: BT.709 primaries, sRGB transfer function.
+    Srgb,
+
+    /// Display P3: P3 primaries, D65 white point, sRGB transfer function.
+    DisplayP3,
+
+    /// scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+    /// brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+    /// Needs floating point color format (`TextureFormat::RGBA16F`).
+    ScRgb,
+
+    /// HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+    /// 10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+    Bt2100Pq,
+
+    /// HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+    /// least 10-bit color format (`TextureFormat::RGB10A2`).
+    Bt2100Hlg,
+
+    Count
+};
+
 pub const BackbufferRatio = enum(c_int) {
     /// Equal to the main window's backbuffer.
     Equal,
@@ -1541,6 +1633,44 @@ pub const ViewMode = enum(c_int) {
     Count
 };
 
+pub const ViewStatsType = enum(c_int) {
+    /// Blits submitted to the view.
+    Blit,
+
+    /// Compute dispatches submitted to the view.
+    Compute,
+
+    /// Draw calls submitted to the view.
+    Draw,
+
+    Count
+};
+
+pub const MemoryType = enum(c_int) {
+    /// Textures, not render targets.
+    Texture,
+
+    /// Render target and depth stencil textures, their samples and resolved copies.
+    RenderTarget,
+
+    /// Vertex, index, dynamic, compute, indirect and transient buffers.
+    Buffer,
+
+    /// Uniform (constant) buffers.
+    UniformBuffer,
+
+    /// Upload and read back memory.
+    Staging,
+
+    /// Swap chains' back buffers.
+    SwapChain,
+
+    /// Descriptor heaps, query heaps, scratch, allocators' free and cached memory, and other renderer internals.
+    Internal,
+
+    Count
+};
+
 pub const ShadingRate = enum(c_int) {
     /// 1x1
     Rate1x1,
@@ -1623,9 +1753,10 @@ pub const Caps = extern struct {
         maxOcclusionQueries: u32,
         maxEncoders: u32,
         minResourceCbSize: u32,
-        maxTransientVbSize: u32,
-        maxTransientIbSize: u32,
+        minTransientVbSize: u32,
+        minTransientIbSize: u32,
         minUniformBufferSize: u32,
+        minUniformCacheSize: u32,
         blitRowPitchAlign: u32,
         blitOffsetAlign: u32,
     };
@@ -1639,6 +1770,7 @@ pub const Caps = extern struct {
         numGPUs: u8,
         gpu: [4]GPU,
         limits: Limits,
+        colorSpace: [5]bool,
         formats: [105]u32,
         codecs: [3]u32,
     };
@@ -1646,6 +1778,7 @@ pub const Caps = extern struct {
     pub const InternalData = extern struct {
         caps: [*c]const Caps,
         context: ?*anyopaque,
+        queue: ?*anyopaque,
     };
 
     pub const PlatformData = extern struct {
@@ -1661,6 +1794,7 @@ pub const Caps = extern struct {
         height: u32,
         flags: u32,
         formatColor: TextureFormat,
+        colorSpace: ColorSpace,
         formatDepthStencil: TextureFormat,
         depth: TextureHandle,
         numBackBuffers: u8,
@@ -1672,17 +1806,22 @@ pub const Init = extern struct {
         maxEncoders: u16,
         numDrawCalls: u32,
         numDrawCallPeakFrames: u32,
+        minViews: u32,
         minResourceCbSize: u32,
-        maxTransientVbSize: u32,
-        maxTransientIbSize: u32,
+        minTransientVbSize: u32,
+        minTransientIbSize: u32,
         minUniformBufferSize: u32,
+        minUniformCacheSize: u32,
+        numTransientKeepFrames: u32,
     };
 
         type: RendererType,
+        backendType: RendererType,
         vendorId: u16,
         deviceId: u16,
         capabilities: u64,
         debug: bool,
+        diagnostics: u32,
         profile: bool,
         fallback: bool,
         videoDecode: bool,
@@ -1839,6 +1978,7 @@ pub const Init = extern struct {
     pub const ViewStats = extern struct {
         name: [256]u8,
         view: ViewId,
+        type: ViewStatsType,
         cpuTimeBegin: i64,
         cpuTimeEnd: i64,
         gpuTimeBegin: i64,
@@ -1861,6 +2001,13 @@ pub const Init = extern struct {
         gpuTimerFreq: i64,
         waitRender: i64,
         waitSubmit: i64,
+        latencySleep: i64,
+        latencyTotal: i64,
+        latencySimulation: i64,
+        latencyRenderSubmit: i64,
+        latencyPresent: i64,
+        latencyQueue: i64,
+        latencyGpu: i64,
         numDraw: u32,
         numCompute: u32,
         numBlit: u32,
@@ -1890,10 +2037,13 @@ pub const Init = extern struct {
         height: u16,
         textWidth: u16,
         textHeight: u16,
-        numViews: u16,
+        numViewStats: u16,
         viewStats: [*c]ViewStats,
         numEncoders: u8,
         encoderStats: [*c]EncoderStats,
+        transientTextureMemoryUsed: i64,
+        transientTextureMemoryAliased: i64,
+        memoryUsed: [7]i64,
     };
 
     pub const VertexLayout = extern struct {
@@ -2184,8 +2334,10 @@ pub const Init = extern struct {
         /// <param name="_firstMip">First (most detailed) mip level.</param>
         /// <param name="_numMips">Number of mip levels.</param>
         /// <param name="_flags">Texture sampling mode. Default value UINT32_MAX uses   texture sampling settings from the texture.   - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap     mode.   - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic     sampling.</param>
-        pub inline fn setTextureView(self: ?*Encoder, _stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32) void {
-            return bgfx_encoder_set_texture_view(self, _stage, _sampler, _handle, _firstLayer, _numLayers, _firstMip, _numMips, _flags);
+        /// <param name="_lodMin">Lowest (most detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`.</param>
+        /// <param name="_lodMax">Highest (least detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`. `UINT8_MAX` leaves it unclamped.</param>
+        pub inline fn setTextureView(self: ?*Encoder, _stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32, _lodMin: u8, _lodMax: u8) void {
+            return bgfx_encoder_set_texture_view(self, _stage, _sampler, _handle, _firstLayer, _numLayers, _firstMip, _numMips, _flags, _lodMin, _lodMax);
         }
         /// Submit an empty primitive for rendering. Uniforms and draw state
         /// will be applied but no geometry will be submitted. Useful in cases
@@ -2348,6 +2500,10 @@ pub const Init = extern struct {
         ///   draw commands are executed after blit and compute commands.
         /// 
         /// @attention Destination texture must be created with `BGFX_TEXTURE_BLIT_DST` flag.
+        /// 
+        /// @attention A depth texture, or one created with `BGFX_TEXTURE_MSAA_SAMPLE`, can only
+        ///   be blitted whole: both sides start at the origin of mips of the same size, and
+        ///   the copy covers the whole mip.
         /// 
         /// <param name="_id">View id.</param>
         /// <param name="_dst">Destination texture region.</param>
@@ -2640,8 +2796,8 @@ extern fn bgfx_shutdown() void;
 /// @attention This call doesn’t change the window size, it just resizes
 ///   the back-buffer. Your windowing code controls the window size.
 /// 
-/// <param name="_flags">See: `BGFX_RESET_*` for more info.   - `BGFX_RESET_NONE` - No reset flags.   - `BGFX_RESET_VSYNC` - Enable V-Sync.   - `BGFX_RESET_MAXANISOTROPY` - Turn on/off max anisotropy.   - `BGFX_RESET_CAPTURE` - Begin screen capture.   - `BGFX_RESET_FLUSH_AFTER_RENDER` - Flush rendering after submitting to GPU.   - `BGFX_RESET_FLIP_AFTER_RENDER` - This flag  specifies where flip     occurs. Default behaviour is that flip occurs before rendering new     frame. This flag only has effect when `BGFX_CONFIG_MULTITHREADED=0`. Per-surface settings are not here. `BGFX_SWAP_CHAIN_*` flags belong on `SwapChain::flags`, and are ignored if passed here.</param>
-/// <param name="_swapChain">Main window swap chain. When `NULL` the main window is left untouched and only the device and frame globals above are applied, which is what an application driving its own swap chains wants. Otherwise the main window takes on this description: resize it, change its format, or change its per-surface flags. Fields left neutral keep their current value, and `nwh`/`ndt` are ignored -- main's are bgfx's own. Must be `NULL` when `bgfx::init` created no main window.</param>
+/// <param name="_flags">See: `BGFX_RESET_*` for more info.   - `BGFX_RESET_NONE` - No reset flags.   - `BGFX_RESET_VSYNC` - Enable V-Sync.   - `BGFX_RESET_MAXANISOTROPY` - Turn on/off max anisotropy.   - `BGFX_RESET_CAPTURE` - Begin screen capture.   - `BGFX_RESET_FLUSH_AFTER_RENDER` - Flush rendering after submitting to GPU.   - `BGFX_RESET_FLIP_AFTER_RENDER` - This flag  specifies where flip     occurs. Default behaviour is that flip occurs before rendering new     frame. This flag only has effect when `BGFX_CONFIG_MULTITHREADED=0`.   - `BGFX_RESET_LOW_LATENCY_ON` - Enable low latency mode (NVIDIA Reflex).     Availability depends on: `BGFX_CAPS_LOW_LATENCY`.   - `BGFX_RESET_LOW_LATENCY_BOOST` - Enable low latency mode, and keep GPU     clocks high even when GPU is mostly idle. Availability depends on:     `BGFX_CAPS_LOW_LATENCY`. Set either `BGFX_RESET_LOW_LATENCY_ON` or     `BGFX_RESET_LOW_LATENCY_BOOST`, not both. Per-surface settings are not here. `BGFX_SWAP_CHAIN_*` flags belong on `SwapChain::flags`, and are ignored if passed here.</param>
+/// <param name="_swapChain">Main window swap chain. When `NULL` the main window is left untouched and only the device and frame globals above are applied, which is what an application driving its own swap chains wants. Otherwise the main window takes on this description: resize it, change its format, or change its per-surface flags. Fields left neutral keep their current value. A new `nwh` moves the main window to another native window: the renderer recreates the main swap chain for it and keeps the device, context and every GPU resource. `ndt` must stay what `bgfx::init` received. Must be `NULL` when `bgfx::init` created no main window.</param>
 pub inline fn reset(_flags: u32, _swapChain: [*c]const SwapChain) void {
     return bgfx_reset(_flags, _swapChain);
 }
@@ -3145,7 +3301,7 @@ extern fn bgfx_create_texture(_mem: [*c]const Memory, _flags: u64, _skip: u8, _i
 /// Create 2D texture.
 /// <param name="_width">Width.</param>
 /// <param name="_height">Height.</param>
-/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain. Ignored when `BGFX_TEXTURE_MIP_COUNT` is set in _flags.</param>
 /// <param name="_numLayers">Number of layers in texture array.</param>
 /// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
 /// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. Default texture sampling mode is linear, and wrap mode is repeat. - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap   mode. - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic   sampling.</param>
@@ -3159,7 +3315,7 @@ extern fn bgfx_create_texture_2d(_width: u16, _height: u16, _hasMips: bool, _num
 /// Create texture with size based on back-buffer ratio. Texture will maintain ratio
 /// if back buffer resolution changes.
 /// <param name="_ratio">Texture size in respect to back-buffer size. See: `BackbufferRatio::Enum`.</param>
-/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain. Ignored when `BGFX_TEXTURE_MIP_COUNT` is set in _flags.</param>
 /// <param name="_numLayers">Number of layers in texture array.</param>
 /// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
 /// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. Default texture sampling mode is linear, and wrap mode is repeat. - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap   mode. - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic   sampling.</param>
@@ -3168,11 +3324,25 @@ pub inline fn createTexture2DScaled(_ratio: BackbufferRatio, _hasMips: bool, _nu
 }
 extern fn bgfx_create_texture_2d_scaled(_ratio: BackbufferRatio, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64) TextureHandle;
 
+/// Allocate transient 2D texture. It's valid until `bgfx::frame` is called, and freed by
+/// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+/// of it (clear, blit, compute write).
+/// <param name="_width">Width.</param>
+/// <param name="_height">Height.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_numLayers">Number of layers in texture array.</param>
+/// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
+/// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.</param>
+pub inline fn allocTransientTexture2D(_width: u16, _height: u16, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64) TextureHandle {
+    return bgfx_alloc_transient_texture_2d(_width, _height, _hasMips, _numLayers, _format, _flags);
+}
+extern fn bgfx_alloc_transient_texture_2d(_width: u16, _height: u16, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64) TextureHandle;
+
 /// Create 3D texture.
 /// <param name="_width">Width.</param>
 /// <param name="_height">Height.</param>
 /// <param name="_depth">Depth.</param>
-/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain. Ignored when `BGFX_TEXTURE_MIP_COUNT` is set in _flags.</param>
 /// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
 /// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. Default texture sampling mode is linear, and wrap mode is repeat. - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap   mode. - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic   sampling.</param>
 /// <param name="_mem">Texture data. If `_mem` is non-NULL, created texture will be immutable. If `_mem` is NULL content of the texture is uninitialized. When `_numLayers` is more than 1, expected memory layout is texture and all mips together for each array element.</param>
@@ -3182,9 +3352,23 @@ pub inline fn createTexture3D(_width: u16, _height: u16, _depth: u16, _hasMips: 
 }
 extern fn bgfx_create_texture_3d(_width: u16, _height: u16, _depth: u16, _hasMips: bool, _format: TextureFormat, _flags: u64, _mem: [*c]const Memory, _external: u64) TextureHandle;
 
+/// Allocate transient 3D texture. It's valid until `bgfx::frame` is called, and freed by
+/// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+/// of it (clear, blit, compute write).
+/// <param name="_width">Width.</param>
+/// <param name="_height">Height.</param>
+/// <param name="_depth">Depth.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
+/// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.</param>
+pub inline fn allocTransientTexture3D(_width: u16, _height: u16, _depth: u16, _hasMips: bool, _format: TextureFormat, _flags: u64) TextureHandle {
+    return bgfx_alloc_transient_texture_3d(_width, _height, _depth, _hasMips, _format, _flags);
+}
+extern fn bgfx_alloc_transient_texture_3d(_width: u16, _height: u16, _depth: u16, _hasMips: bool, _format: TextureFormat, _flags: u64) TextureHandle;
+
 /// Create Cube texture.
 /// <param name="_size">Cube side size.</param>
-/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain. Ignored when `BGFX_TEXTURE_MIP_COUNT` is set in _flags.</param>
 /// <param name="_numLayers">Number of layers in texture array.</param>
 /// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
 /// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. Default texture sampling mode is linear, and wrap mode is repeat. - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap   mode. - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic   sampling.</param>
@@ -3194,6 +3378,19 @@ pub inline fn createTextureCube(_size: u16, _hasMips: bool, _numLayers: u16, _fo
     return bgfx_create_texture_cube(_size, _hasMips, _numLayers, _format, _flags, _mem, _external);
 }
 extern fn bgfx_create_texture_cube(_size: u16, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64, _mem: [*c]const Memory, _external: u64) TextureHandle;
+
+/// Allocate transient cube texture. It's valid until `bgfx::frame` is called, and freed by
+/// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+/// of it (clear, blit, compute write).
+/// <param name="_size">Cube side size.</param>
+/// <param name="_hasMips">Indicates that texture contains full mip-map chain.</param>
+/// <param name="_numLayers">Number of layers in texture array.</param>
+/// <param name="_format">Texture format. See: `TextureFormat::Enum`.</param>
+/// <param name="_flags">Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.</param>
+pub inline fn allocTransientTextureCube(_size: u16, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64) TextureHandle {
+    return bgfx_alloc_transient_texture_cube(_size, _hasMips, _numLayers, _format, _flags);
+}
+extern fn bgfx_alloc_transient_texture_cube(_size: u16, _hasMips: bool, _numLayers: u16, _format: TextureFormat, _flags: u64) TextureHandle;
 
 /// Update 2D texture.
 /// 
@@ -3348,6 +3545,28 @@ pub inline fn createFrameBufferFromAttachment(_num: u8, _attachment: [*c]const A
     return bgfx_create_frame_buffer_from_attachment(_num, _attachment, _destroyTexture);
 }
 extern fn bgfx_create_frame_buffer_from_attachment(_num: u8, _attachment: [*c]const Attachment, _destroyTexture: bool) FrameBufferHandle;
+
+/// Allocate transient MRT frame buffer from texture handles (simple). It's valid until
+/// `bgfx::frame` is called, and freed by bgfx (never destroyed). Attachments can be
+/// transient textures (`bgfx::allocTransientTexture2D`) allocated this frame, or textures;
+/// textures are never destroyed with it.
+/// <param name="_num">Number of texture handles.</param>
+/// <param name="_handles">Texture attachments.</param>
+pub inline fn allocTransientFrameBufferFromHandles(_num: u8, _handles: [*c]const TextureHandle) FrameBufferHandle {
+    return bgfx_alloc_transient_frame_buffer_from_handles(_num, _handles);
+}
+extern fn bgfx_alloc_transient_frame_buffer_from_handles(_num: u8, _handles: [*c]const TextureHandle) FrameBufferHandle;
+
+/// Allocate transient MRT frame buffer from texture handles with specific layer and mip
+/// level. It's valid until `bgfx::frame` is called, and freed by bgfx (never destroyed).
+/// Attachments can be transient textures (`bgfx::allocTransientTexture2D`) allocated this
+/// frame, or textures; textures are never destroyed with it.
+/// <param name="_num">Number of attachments.</param>
+/// <param name="_attachment">Attachment texture info. See: `bgfx::Attachment`.</param>
+pub inline fn allocTransientFrameBufferFromAttachment(_num: u8, _attachment: [*c]const Attachment) FrameBufferHandle {
+    return bgfx_alloc_transient_frame_buffer_from_attachment(_num, _attachment);
+}
+extern fn bgfx_alloc_transient_frame_buffer_from_attachment(_num: u8, _attachment: [*c]const Attachment) FrameBufferHandle;
 
 /// Create a frame buffer for a window, from a full swap chain description.
 /// 
@@ -3542,10 +3761,10 @@ extern fn bgfx_set_palette_color_rgba8(_index: u8, _rgba: u32) void;
 /// 
 ///   In graphics debugger view name will appear as:
 /// 
-///       "nnnc <view name>"
-///        ^  ^ ^
-///        |  +--- compute (C)
-///        +------ view id
+///       "nnnnc <view name>"
+///        ^   ^ ^
+///        |   +--- compute (C)
+///        +------- view id
 /// 
 /// <param name="_id">View id.</param>
 /// <param name="_name">View name.</param>
@@ -3623,7 +3842,8 @@ extern fn bgfx_set_view_clear(_id: ViewId, _flags: u16, _rgba: u32, _depth: f32,
 
 /// Set view clear flags with different clear color for each
 /// frame buffer texture. `bgfx::setPaletteColor` must be used to set up a
-/// clear color palette.
+/// clear color palette. Frame buffer attachment with palette index set to
+/// `UINT8_MAX` is not cleared.
 /// <param name="_id">View id.</param>
 /// <param name="_flags">Clear flags. Use `BGFX_CLEAR_NONE` to remove any clear operation. See: `BGFX_CLEAR_*`.</param>
 /// <param name="_depth">Depth clear value.</param>
@@ -3675,7 +3895,9 @@ pub inline fn setViewTransform(_id: ViewId, _view: ?*const anyopaque, _proj: ?*c
 }
 extern fn bgfx_set_view_transform(_id: ViewId, _view: ?*const anyopaque, _proj: ?*const anyopaque) void;
 
-/// Post submit view reordering.
+/// Post submit view reordering. A view in `_order` that currently renders
+/// outside the remapped range swaps places with the view it displaces, so the
+/// order stays a permutation of all view ids.
 /// <param name="_id">First view id.</param>
 /// <param name="_num">Number of views to remap.</param>
 /// <param name="_order">View remap id table. Passing `NULL` will reset view ids to default state.</param>
@@ -3695,7 +3917,7 @@ pub inline fn setViewShadingRate(_id: ViewId, _shadingRate: ShadingRate) void {
 }
 extern fn bgfx_set_view_shading_rate(_id: ViewId, _shadingRate: ShadingRate) void;
 
-/// Reset all view settings to default.
+/// Reset all view settings to default, including the view name.
 /// <param name="_id">_id View id.</param>
 pub inline fn resetView(_id: ViewId) void {
     return bgfx_reset_view(_id);
@@ -3872,7 +4094,7 @@ extern fn bgfx_set_view_uniform(_id: ViewId, _handle: UniformHandle, _value: ?*c
 
 /// Set shader uniform parameter for frame.
 /// 
-/// @attention Uniform must be created with `bgfx::UniformFreq::View` argument.
+/// @attention Uniform must be created with `bgfx::UniformFreq::Frame` argument.
 /// 
 /// <param name="_handle">Uniform.</param>
 /// <param name="_value">Pointer to uniform data.</param>
@@ -3994,7 +4216,9 @@ extern fn bgfx_encoder_set_texture(self: ?*Encoder, _stage: u8, _sampler: Unifor
 /// <param name="_firstMip">First (most detailed) mip level.</param>
 /// <param name="_numMips">Number of mip levels.</param>
 /// <param name="_flags">Texture sampling mode. Default value UINT32_MAX uses   texture sampling settings from the texture.   - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap     mode.   - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic     sampling.</param>
-extern fn bgfx_encoder_set_texture_view(self: ?*Encoder, _stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32) void;
+/// <param name="_lodMin">Lowest (most detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`.</param>
+/// <param name="_lodMax">Highest (least detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`. `UINT8_MAX` leaves it unclamped.</param>
+extern fn bgfx_encoder_set_texture_view(self: ?*Encoder, _stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32, _lodMin: u8, _lodMax: u8) void;
 
 /// Submit an empty primitive for rendering. Uniforms and draw state
 /// will be applied but no geometry will be submitted. Useful in cases
@@ -4143,6 +4367,10 @@ extern fn bgfx_encoder_discard(self: ?*Encoder, _flags: u8) void;
 /// 
 /// @attention Destination texture must be created with `BGFX_TEXTURE_BLIT_DST` flag.
 /// 
+/// @attention A depth texture, or one created with `BGFX_TEXTURE_MSAA_SAMPLE`, can only
+///   be blitted whole: both sides start at the origin of mips of the same size, and
+///   the copy covers the whole mip.
+/// 
 /// <param name="_id">View id.</param>
 /// <param name="_dst">Destination texture region.</param>
 /// <param name="_src">Source texture region.</param>
@@ -4216,7 +4444,7 @@ extern fn bgfx_encoder_blit_from_buffer(self: ?*Encoder, _id: ViewId, _dst: [*c]
 /// @attention Frame buffer handle must be created with OS' target native window handle.
 /// 
 /// <param name="_handle">Frame buffer handle. If handle is `BGFX_INVALID_HANDLE` request will be made for main window back buffer.</param>
-/// <param name="_filePath">Will be passed to `bgfx::CallbackI::screenShot` callback.</param>
+/// <param name="_filePath">Will be passed to `bgfx::CallbackI::screenShot` callback. If the device is lost before the screenshot is taken, `bgfx::CallbackI::fatal` reports `Fatal::DeviceLost` in that frame and `screenShot` is not called for this request.</param>
 pub inline fn requestScreenShot(_handle: FrameBufferHandle, _filePath: [*c]const u8) void {
     return bgfx_request_screen_shot(_handle, _filePath);
 }
@@ -4581,10 +4809,12 @@ extern fn bgfx_set_texture(_stage: u8, _sampler: UniformHandle, _handle: Texture
 /// <param name="_firstMip">First (most detailed) mip level.</param>
 /// <param name="_numMips">Number of mip levels.</param>
 /// <param name="_flags">Texture sampling mode. Default value UINT32_MAX uses   texture sampling settings from the texture.   - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap     mode.   - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic     sampling.</param>
-pub inline fn setTextureView(_stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32) void {
-    return bgfx_set_texture_view(_stage, _sampler, _handle, _firstLayer, _numLayers, _firstMip, _numMips, _flags);
+/// <param name="_lodMin">Lowest (most detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`.</param>
+/// <param name="_lodMax">Highest (least detailed) level of detail the sampler may use, in quarter-mip steps, relative to `_firstMip`. `UINT8_MAX` leaves it unclamped.</param>
+pub inline fn setTextureView(_stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32, _lodMin: u8, _lodMax: u8) void {
+    return bgfx_set_texture_view(_stage, _sampler, _handle, _firstLayer, _numLayers, _firstMip, _numMips, _flags, _lodMin, _lodMax);
 }
-extern fn bgfx_set_texture_view(_stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32) void;
+extern fn bgfx_set_texture_view(_stage: u8, _sampler: UniformHandle, _handle: TextureHandle, _firstLayer: u16, _numLayers: u16, _firstMip: u8, _numMips: u8, _flags: u32, _lodMin: u8, _lodMax: u8) void;
 
 /// Submit an empty primitive for rendering. Uniforms and draw state
 /// will be applied but no geometry will be submitted.
@@ -4775,6 +5005,10 @@ extern fn bgfx_discard(_flags: u8) void;
 ///   draw commands are executed after blit and compute commands.
 /// 
 /// @attention Destination texture must be created with `BGFX_TEXTURE_BLIT_DST` flag.
+/// 
+/// @attention A depth texture, or one created with `BGFX_TEXTURE_MSAA_SAMPLE`, can only
+///   be blitted whole: both sides start at the origin of mips of the same size, and
+///   the copy covers the whole mip.
 /// 
 /// <param name="_id">View id.</param>
 /// <param name="_dst">Destination texture region.</param>

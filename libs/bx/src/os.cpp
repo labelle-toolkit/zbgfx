@@ -6,13 +6,17 @@
 #include <bx/string.h>
 #include <bx/os.h>
 
-#if BX_CRT_MSVC
-#	include <direct.h>
-#else
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
+#	include <direct.h> // _wchdir
+#elif !BX_CRT_MSVC
 #	include <unistd.h> // syscall, _SC_PAGESIZE
-#endif // BX_CRT_MSVC
+#endif // BX_PLATFORM_*
 
-#if BX_PLATFORM_WINDOWS || BX_PLATFORM_WINRT
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
 #	ifndef WIN32_LEAN_AND_MEAN
 #		define WIN32_LEAN_AND_MEAN
 #	endif // WIN32_LEAN_AND_MEAN
@@ -33,14 +37,15 @@
 #		include <dlfcn.h> // dlopen, dlclose, dlsym
 #	endif // !BX_PLATFORM_PS4 && !BX_PLATFORM_PS5
 
-#	if BX_PLATFORM_ANDROID
-#		include <malloc.h> // mallinfo
-#	elif   BX_PLATFORM_LINUX \
-		|| BX_PLATFORM_RPI
+#	if BX_PLATFORM_ANDROID \
+	|| BX_PLATFORM_LINUX   \
+	|| BX_PLATFORM_RPI
 #		include <stdio.h>  // fopen
 #		include <sys/mman.h>
 #		include <sys/syscall.h>
-#	elif BX_PLATFORM_OSX
+#	elif BX_PLATFORM_EMSCRIPTEN
+#		include <sys/mman.h>
+#	elif BX_PLATFORM_IOS || BX_PLATFORM_OSX
 #		include <mach/mach.h> // mach_task_basic_info
 #		include <sys/mman.h>
 #	endif // BX_PLATFORM_ANDROID
@@ -50,11 +55,11 @@ namespace bx
 {
 	void sleep(uint32_t _ms)
 	{
-#if BX_PLATFORM_WINDOWS
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
 		::Sleep(_ms);
-#elif  BX_PLATFORM_XBOXONE \
-	|| BX_PLATFORM_WINRT   \
-	|| BX_CRT_NONE
+#elif BX_CRT_NONE
 		BX_UNUSED(_ms);
 		BX_ASSERT(false, "Function '%s' is not implemented!", BX_FUNCTION);
 #else
@@ -66,22 +71,89 @@ namespace bx
 
 	void yield()
 	{
-#if BX_PLATFORM_WINDOWS
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
 		::SwitchToThread();
-#elif  BX_PLATFORM_XBOXONE \
-	|| BX_PLATFORM_WINRT   \
-	|| BX_CRT_NONE
+#elif BX_CRT_NONE
 		BX_ASSERT(false, "Function '%s' is not implemented!", BX_FUNCTION);
 #else
 		::sched_yield();
 #endif // BX_PLATFORM_
 	}
 
+#if BX_PLATFORM_WINDOWS
+	typedef uint32_t (__stdcall* TimePeriodFn)(uint32_t _ms);
+
+	static void timePeriod(const StringView& _name, uint32_t _ms)
+	{
+		if (0 == _ms)
+		{
+			return;
+		}
+
+		// Loaded on demand, so that users of bx don't have to link with winmm.
+		static void* s_winmm = dlopen("winmm.dll");
+
+		if (NULL != s_winmm)
+		{
+			TimePeriodFn fn = dlsym<TimePeriodFn>(s_winmm, _name);
+
+			if (NULL != fn)
+			{
+				fn(_ms);
+			}
+		}
+	}
+
+	void timerResolutionBegin(uint32_t _ms)
+	{
+		timePeriod("timeBeginPeriod", _ms);
+	}
+
+	void timerResolutionEnd(uint32_t _ms)
+	{
+		timePeriod("timeEndPeriod", _ms);
+	}
+#else
+	void timerResolutionBegin(uint32_t _ms)
+	{
+		BX_UNUSED(_ms);
+	}
+
+	void timerResolutionEnd(uint32_t _ms)
+	{
+		BX_UNUSED(_ms);
+	}
+#endif // BX_PLATFORM_WINDOWS
+
+	uint32_t getHardwareThreads()
+	{
+#if BX_CRT_NONE
+		return 1;
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
+		SYSTEM_INFO si;
+		memSet(&si, 0, sizeof(si) );
+		::GetNativeSystemInfo(&si);
+		return max<uint32_t>(1, si.dwNumberOfProcessors);
+#elif BX_PLATFORM_POSIX && defined(_SC_NPROCESSORS_ONLN)
+		const long num = ::sysconf(_SC_NPROCESSORS_ONLN);
+		return uint32_t(max<long>(1, num) );
+#else
+		return 1;
+#endif // BX_PLATFORM_
+	}
+
 	uint32_t getTid()
 	{
-#if BX_PLATFORM_WINDOWS
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
 		return ::GetCurrentThreadId();
-#elif  BX_PLATFORM_LINUX \
+#elif  BX_PLATFORM_ANDROID \
+	|| BX_PLATFORM_LINUX   \
 	|| BX_PLATFORM_RPI
 		return (pid_t)::syscall(SYS_gettid);
 #elif  BX_PLATFORM_IOS \
@@ -95,10 +167,7 @@ namespace bx
 
 	size_t getProcessMemoryUsed()
 	{
-#if BX_PLATFORM_ANDROID
-		struct mallinfo mi = mallinfo();
-		return mi.uordblks;
-#elif  BX_PLATFORM_LINUX
+#if BX_PLATFORM_ANDROID || BX_PLATFORM_LINUX
 		FILE* file = fopen("/proc/self/statm", "r");
 		if (NULL == file)
 		{
@@ -112,7 +181,7 @@ namespace bx
 			? pages * sysconf(_SC_PAGESIZE)
 			: 0
 			;
-#elif BX_PLATFORM_OSX
+#elif BX_PLATFORM_IOS || BX_PLATFORM_OSX
 #	if defined(MACH_TASK_BASIC_INFO)
 		mach_task_basic_info info;
 		mach_msg_type_number_t infoCount = MACH_TASK_BASIC_INFO_COUNT;
@@ -138,7 +207,9 @@ namespace bx
 		}
 
 		return info.resident_size;
-#elif BX_PLATFORM_WINDOWS
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
 		PROCESS_MEMORY_COUNTERS pmc;
 		GetProcessMemoryInfo(GetCurrentProcess()
 			, &pmc
@@ -154,8 +225,15 @@ namespace bx
 	void* dlopen(const FilePath& _filePath)
 	{
 #if BX_PLATFORM_WINDOWS
+		wchar_t filePath[kMaxFilePath];
+
+		if (0 == toUtf16( (uint16_t*)filePath, BX_COUNTOF(filePath), _filePath) )
+		{
+			return NULL;
+		}
+
 		// LOAD_LIBRARY_SEARCH_DEFAULT_DIRS excludes CWD and %PATH% from the search order.
-		HMODULE handle = ::LoadLibraryExA(_filePath.getCPtr(), NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		HMODULE handle = ::LoadLibraryExW(filePath, NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 
 		BX_WARN(NULL != handle, "dlopen failed: \"%s\" 0x%x.", _filePath.getCPtr(), ::GetLastError() );
 
@@ -226,16 +304,35 @@ namespace bx
 		char* name = (char*)BX_STACK_ALLOC(nameMax);
 		strCopy(name, nameMax, _name);
 
-#if BX_PLATFORM_WINDOWS
-		DWORD len = ::GetEnvironmentVariableA(name, _out, *_inOutSize);
-		bool result = len != 0 && len < *_inOutSize;
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
+		wchar_t* wname = (wchar_t*)BX_STACK_ALLOC(nameMax*sizeof(wchar_t) );
+
+		if (0 == toUtf16( (uint16_t*)wname, nameMax, name) )
+		{
+			*_inOutSize = 0;
+			return false;
+		}
+
+		const uint32_t max = NULL != _out ? *_inOutSize : 0;
+		wchar_t* value = (wchar_t*)BX_STACK_ALLOC(max*sizeof(wchar_t) );
+
+		DWORD len = ::GetEnvironmentVariableW(wname, value, max);
+		bool result = len != 0 && len < max;
+
+		if (result)
+		{
+			const int32_t num = fromUtf16(_out, int32_t(max), (const uint16_t*)value);
+			result = 0 != num;
+			len    = 0 != num ? num-1 : fromUtf16(NULL, 0, (const uint16_t*)value);
+		}
+
 		*_inOutSize = len;
 		return result;
 #elif  BX_PLATFORM_EMSCRIPTEN \
 	|| BX_PLATFORM_PS4        \
 	|| BX_PLATFORM_PS5        \
-	|| BX_PLATFORM_XBOXONE    \
-	|| BX_PLATFORM_WINRT      \
 	|| BX_PLATFORM_NX         \
 	|| BX_CRT_NONE
 		BX_UNUSED(name, _out, _inOutSize);
@@ -274,13 +371,32 @@ namespace bx
 			strCopy(value, valueMax, _value);
 		}
 
-#if BX_PLATFORM_WINDOWS
-		::SetEnvironmentVariableA(name, value);
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
+		wchar_t* wname  = (wchar_t*)BX_STACK_ALLOC(nameMax*sizeof(wchar_t) );
+		wchar_t* wvalue = NULL;
+
+		if (0 == toUtf16( (uint16_t*)wname, nameMax, name) )
+		{
+			return;
+		}
+
+		if (NULL != value)
+		{
+			const int32_t valueMax = _value.getLength()+1;
+			wvalue = (wchar_t*)BX_STACK_ALLOC(valueMax*sizeof(wchar_t) );
+
+			if (0 == toUtf16( (uint16_t*)wvalue, valueMax, value) )
+			{
+				return;
+			}
+		}
+
+		::SetEnvironmentVariableW(wname, wvalue);
 #elif  BX_PLATFORM_EMSCRIPTEN \
 	|| BX_PLATFORM_PS4        \
 	|| BX_PLATFORM_PS5        \
-	|| BX_PLATFORM_XBOXONE    \
-	|| BX_PLATFORM_WINRT      \
 	|| BX_PLATFORM_NX         \
 	|| BX_CRT_NONE
 		BX_UNUSED(name, value);
@@ -298,15 +414,22 @@ namespace bx
 
 	int chdir(const char* _path)
 	{
-#if BX_PLATFORM_PS4     \
- || BX_PLATFORM_PS5     \
- || BX_PLATFORM_XBOXONE \
- || BX_PLATFORM_WINRT   \
+#if BX_PLATFORM_PS4 \
+ || BX_PLATFORM_PS5 \
  || BX_CRT_NONE
 		BX_UNUSED(_path);
 		return -1;
-#elif BX_CRT_MSVC
-		return ::_chdir(_path);
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
+		wchar_t path[kMaxFilePath];
+
+		if (0 == toUtf16( (uint16_t*)path, BX_COUNTOF(path), _path) )
+		{
+			return -1;
+		}
+
+		return ::_wchdir(path);
 #else
 		return ::chdir(_path);
 #endif // BX_COMPILER_
@@ -390,7 +513,7 @@ namespace bx
 
 	namespace
 	{
-#if BX_PLATFORM_LINUX || BX_PLATFORM_OSX
+#if BX_PLATFORM_ANDROID || BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_IOS || BX_PLATFORM_LINUX || BX_PLATFORM_OSX
 		static int32_t toPosixProt(uint32_t _protect)
 		{
 			switch (_protect)
@@ -415,7 +538,9 @@ namespace bx
 			default:                       return -1;
 			}
 		}
-#elif BX_PLATFORM_WINDOWS
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
 		static DWORD toWinProtect(uint32_t _protect)
 		{
 			switch (_protect)
@@ -439,11 +564,11 @@ namespace bx
 		const uint32_t advise  = _flags & Memory::AdviseMask;
 		const uint32_t page    = _flags & Memory::PageMask;
 
-		const size_t pageSize = memoryPageSize();
-		BX_ASSERT(_alignment <= pageSize, "Alignments greater than the page size are not implemented (requested %zu, page %zu).", _alignment, pageSize);
-		BX_UNUSED(_alignment, pageSize);
+		const size_t granularity = memoryAllocationGranularity();
+		BX_ASSERT(_alignment <= granularity, "Alignments greater than the allocation granularity are not implemented (requested %zu, granularity %zu).", _alignment, granularity);
+		BX_UNUSED(_alignment, granularity);
 
-#if BX_PLATFORM_LINUX || BX_PLATFORM_OSX
+#if BX_PLATFORM_ANDROID || BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_IOS || BX_PLATFORM_LINUX || BX_PLATFORM_OSX
 		if (NULL == _address)
 		{
 			if (0 == (state & Memory::Reserve) )
@@ -453,12 +578,24 @@ namespace bx
 			}
 
 			uint32_t effectiveProtect = protect;
+
 			if (0 == effectiveProtect)
 			{
-				effectiveProtect = (Memory::Commit == (state & Memory::Commit) ) ? Memory::ProtectReadWrite : Memory::ProtectNone;
+				effectiveProtect = (Memory::Commit == (state & Memory::Commit) )
+					? Memory::ProtectReadWrite
+					: Memory::ProtectNone
+					;
 			}
 
-			int32_t mmapFlags = MAP_ANON | MAP_PRIVATE;
+			int32_t mmapFlags = 0
+				| MAP_ANON
+				| MAP_PRIVATE
+				;
+
+#	ifdef MAP_NORESERVE
+			mmapFlags |= Memory::ProtectNone == effectiveProtect ? MAP_NORESERVE : 0;
+#	endif // MAP_NORESERVE
+
 #	if BX_PLATFORM_LINUX
 			if (0 != (page & Memory::PageHuge) )
 			{
@@ -498,10 +635,8 @@ namespace bx
 			return result;
 		}
 
-		// Reconfigure existing region.
 		if (0 != (state & Memory::Decommit) )
 		{
-			// Drop physical pages, then revoke access so use-after-free faults.
 			madvise(_address, _size, MADV_DONTNEED);
 			const int32_t prot = (0 != protect) ? toPosixProt(protect) : PROT_NONE;
 			if (0 != mprotect(_address, _size, prot) )
@@ -538,7 +673,10 @@ namespace bx
 		}
 
 		return _address;
-#elif BX_PLATFORM_WINDOWS
+
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
 		if (NULL == _address)
 		{
 			if (0 == (state & Memory::Reserve) )
@@ -577,7 +715,6 @@ namespace bx
 			return result;
 		}
 
-		// Reconfigure existing region.
 		if (0 != (state & Memory::Decommit) )
 		{
 			if (!VirtualFree(_address, _size, MEM_DECOMMIT) )
@@ -605,10 +742,17 @@ namespace bx
 			}
 		}
 
-		BX_UNUSED(advise);
+		if (Memory::DontNeed == advise)
+		{
+			VirtualAlloc(_address, _size, MEM_RESET, PAGE_NOACCESS);
+#	if BX_PLATFORM_WINDOWS
+			VirtualUnlock(_address, _size);
+#	endif // BX_PLATFORM_WINDOWS
+		}
+
 		return _address;
 #else
-		BX_UNUSED(_address, _size, _alignment, _flags, state, protect, advise, page, pageSize);
+		BX_UNUSED(_address, _size, _alignment, _flags, state, protect, advise, page, granularity);
 		BX_ERROR_SET(_err, kErrorMemoryMapFailed, "memoryMap: Not implemented!");
 		return NULL;
 #endif // BX_PLATFORM_*
@@ -618,7 +762,7 @@ namespace bx
 	{
 		BX_ERROR_SCOPE(_err);
 
-#if BX_PLATFORM_LINUX || BX_PLATFORM_OSX
+#if BX_PLATFORM_ANDROID || BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_IOS || BX_PLATFORM_LINUX || BX_PLATFORM_OSX
 		int32_t result = munmap(_address, _size);
 
 		if (-1 == result)
@@ -629,7 +773,9 @@ namespace bx
 				, "kErrorMemoryUnmapFailed"
 				);
 		}
-#elif BX_PLATFORM_WINDOWS
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
 		BX_UNUSED(_size);
 		if (!VirtualFree(_address, 0, MEM_RELEASE) )
 		{
@@ -649,7 +795,7 @@ namespace bx
 	{
 		const uint32_t page = _flags & Memory::PageMask;
 
-#if BX_PLATFORM_LINUX || BX_PLATFORM_OSX
+#if BX_PLATFORM_ANDROID || BX_PLATFORM_EMSCRIPTEN || BX_PLATFORM_IOS || BX_PLATFORM_LINUX || BX_PLATFORM_OSX
 		if (0 != (page & Memory::PageHuge) )
 		{
 			return 1ull << 30; // 1 GiB nominal
@@ -659,7 +805,9 @@ namespace bx
 			return 2ull << 20; // 2 MiB nominal
 		}
 		return sysconf(_SC_PAGESIZE);
-#elif BX_PLATFORM_WINDOWS
+#elif  BX_PLATFORM_WINDOWS \
+	|| BX_PLATFORM_WINRT   \
+	|| BX_PLATFORM_XBOXONE
 		if (0 != (page & (Memory::PageLarge | Memory::PageHuge) ) )
 		{
 			return ::GetLargePageMinimum();
@@ -667,10 +815,24 @@ namespace bx
 		SYSTEM_INFO si;
 		memSet(&si, 0, sizeof(si) );
 		::GetSystemInfo(&si);
-		return si.dwAllocationGranularity;
+		return si.dwPageSize;
 #else
 		BX_UNUSED(page);
 		return 16<<10;
+#endif // BX_PLATFORM_WINDOWS
+	}
+
+	size_t memoryAllocationGranularity()
+	{
+#if BX_PLATFORM_WINDOWS \
+ || BX_PLATFORM_WINRT   \
+ || BX_PLATFORM_XBOXONE
+		SYSTEM_INFO si;
+		memSet(&si, 0, sizeof(si) );
+		::GetSystemInfo(&si);
+		return si.dwAllocationGranularity;
+#else
+		return memoryPageSize();
 #endif // BX_PLATFORM_WINDOWS
 	}
 

@@ -32,6 +32,11 @@ namespace bgfx { namespace noop
 				| BGFX_CAPS_VIEWPORT_LAYER_ARRAY
 				;
 
+			for (uint32_t ii = 0; ii < ColorSpace::Count; ++ii)
+			{
+				g_caps.colorSpace[ii] = true;
+			}
+
 			// Pretend all features are available for all texture formats.
 			for (uint32_t formatIdx = 0; formatIdx < TextureFormat::Count; ++formatIdx)
 			{
@@ -202,10 +207,6 @@ namespace bgfx { namespace noop
 		{
 		}
 
-		void updateViewName(ViewId /*_id*/, const char* /*_name*/) override
-		{
-		}
-
 		void invalidateOcclusionQuery(OcclusionQueryHandle /*_handle*/) override
 		{
 		}
@@ -257,13 +258,13 @@ namespace bgfx { namespace noop
 	RendererContextI* rendererCreate(const Init& _init)
 	{
 		BX_UNUSED(_init);
-		s_renderNOOP = BX_NEW(g_allocator, RendererContextNOOP);
+		s_renderNOOP = BX_NEW_PTR(g_allocatorBlk, RendererContextNOOP);
 		return s_renderNOOP;
 	}
 
 	void rendererDestroy()
 	{
-		bx::deleteObject(g_allocator, s_renderNOOP);
+		bx::deletePtr(s_renderNOOP);
 		s_renderNOOP = NULL;
 	}
 } /* namespace noop */ } // namespace bgfx

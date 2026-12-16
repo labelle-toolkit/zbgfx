@@ -13,8 +13,8 @@ When [zig](https://codeberg.org/ziglang/zig) meets [bgfx](https://github.com/bka
 - [x] Shader compile in `build.zig` and embed as zig module.
 - [x] Binding for [DebugDraw API](https://github.com/bkaradzic/bgfx/tree/master/examples/common/debugdraw)
 - [x] `imgui` render backend. Use build option `imgui_include` to enable. ex. for
-  zgui: `.imgui_include = zgui.path("libs"),`
-- [ ] Zig based allocator.
+  zgui: `.imgui_include = zgui.path("libs").getPath(b),`
+- [x] Zig based allocator. (Thx @jn-jairo)
 
 > [!IMPORTANT]
 >
@@ -25,7 +25,7 @@ When [zig](https://codeberg.org/ziglang/zig) meets [bgfx](https://github.com/bka
 >
 > - `shaderc` need some time to compile.
 
-## Vulkan surface pre-rotation
+## Vulkan surface pre-rotation (labelle-toolkit fork)
 
 Supported 90°, 180° and 270° surface transforms use pre-rotated swapchain
 images. Application coordinates remain logical: backbuffer projection
@@ -40,11 +40,11 @@ effects also need to account for physical backbuffer coordinates.
 
 Caller-owned depth attachments must cover the physical swapchain dimensions.
 If a logical-sized attachment cannot cover a quarter-turn image, the renderer
-retains supported identity/compositor presentation. Mirror transforms likewise
-retain supported compositor presentation; unsupported layouts are rejected.
+keeps identity/compositor presentation. Mirror transforms likewise keep
+compositor presentation.
 
 Run the coordinate, projection, readback and depth-layout tests with
-`zig build test -j2 -Dwith_shaderc=false`. Actual rotated-surface rendering,
+`zig build test -Dwith_shaderc=false`. Actual rotated-surface rendering,
 composition and performance still require device validation.
 
 ## License
@@ -52,23 +52,21 @@ composition and performance still require device validation.
 Folders `libs`, `shaders` is copy&paste from [bgfx](https://github.com/bkaradzic/bgfx) for more sell-contained
 experience and is licensed by [LICENSEE](https://github.com/bkaradzic/bgfx/blob/master/LICENSE)
 
-Zig binding is licensed by [WTFPL](LICENSE)
+ZBGFX is licensed by [WTFPL](LICENSE)
 
 ## Zig version
 
-Minimal is `0.17.1`. But you know try your version and believe.
-
-Since `v0.13.0` Zig 0.16 is no longer supported; the last Zig 0.16 line
-(`v0.12.x`) stays on the `zig-0.16` branch.
+Minimal is `0.17.0`. But you know try your version and believe.
 
 ## Bgfx version
 
-- [BX](https://github.com/bkaradzic/bx/compare/cac72f6cfa0893393ea12692ebfacb4495f8c826...master)
-- [BImg](https://github.com/bkaradzic/bimg/compare/9114b47f532ce59cd0c6c9f8932df2c48888d4c1...master)
-- [BGFX](https://github.com/bkaradzic/bgfx/compare/8532b2c45d2f4332a9ac9734b85c2ea2253cb8d5...master)
+See `build.zig.zon` for pinned commits.
 
-## Useful tools
-- [bgfx_shader_analyzer](https://github.com/r0ckHopper/bgfx_shader_analyzer) - LSP for bgfx shaders.
+### Upgrade BGFX by yourself.
+- Uncomment deps in `build.zig.zon`.
+- Change commit ref and hash for deps you need.
+- `zig build -Dwith_sync sync`.
+- Comment deps in `build.zig.zon`.
 
 ## Getting started
 
@@ -108,6 +106,10 @@ See examples for binding usage and [bgfx](https://github.com/bkaradzic/bgfx) for
 | `multithread`   | `true`  | Compile with `BGFX_CONFIG_MULTITHREADED`             |
 | `with_shaderc`  | `true`  | Compile with `shaderc`                               |
 
+
+## Useful tools
+- [bgfx_shader_analyzer](https://github.com/r0ckHopper/bgfx_shader_analyzer) - LSP for bgfx shaders.
+
 ## Examples
 
 Run this for build all examples:
@@ -122,7 +124,7 @@ zig build
 Minimal setup with GLFW for window and input.
 
 ```sh
-examples/zig-out/bin/minimal-glfw
+zig-out/bin/minimal-glfw
 ```
 
 | Key | Description  |
@@ -135,7 +137,7 @@ examples/zig-out/bin/minimal-glfw
 Basic usage of shaders compiled in build and embed to zig module.
 
 ```sh
-examples/zig-out/bin/shader-embed
+zig-out/bin/shader-embed
 ```
 
 | Key | Description  |
@@ -149,7 +151,7 @@ Basic usage of shader compile in runtime.
 Try edit shaders in `zig-out/bin/shaders` and hit `r` to recompile.
 
 ```sh
-examples/zig-out/bin/shader-runtime
+zig-out/bin/shader-runtime
 ```
 
 | Key | Description                 |
@@ -162,13 +164,8 @@ examples/zig-out/bin/shader-runtime
 
 Minimal setup for zgui/ImGui.
 
-> [!IMPORTANT]
->
-> Currently disabled in `examples/build.zig`: the imgui backend does not build
-> against the vendored bgfx API 161.
-
 ```sh
-examples/zig-out/bin/zgui
+zig-out/bin/zgui
 ```
 
 | Key | Description  |
@@ -181,10 +178,12 @@ examples/zig-out/bin/zgui
 DebugDraw api usage example.
 
 ```sh
-examples/zig-out/bin/debugdraw
+zig-out/bin/debugdraw
 ```
 
 | Key | Description  |
 |-----|--------------|
 | `v` | Vsync on/off |
 | `d` | Debug on/off |
+
+
