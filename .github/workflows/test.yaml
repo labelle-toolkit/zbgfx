@@ -91,9 +91,11 @@ jobs:
         # labelle-toolkit has no `linux-large`/`windows-large` runners, so those
         # legs sat queued for 24 h and were then cancelled. Use the standard
         # GitHub-hosted runners instead.
+        # No macOS leg (owner decision): a Linux cross-compile cannot build
+        # bgfx/bx without the Apple SDK headers, and labelle-bgfx's macOS
+        # "bgfx backend build + test" job already builds this pin on macOS.
         os:
           - ubuntu-latest
-          - macos-15-large
           - windows-latest
 
     runs-on: ${{matrix.os}}
