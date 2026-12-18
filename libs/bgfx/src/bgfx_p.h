@@ -1209,13 +1209,17 @@ namespace bgfx
 
 		ProgramHandle getProgram(TextureFormat::Enum _format) const
 		{
-			return m_program[TextureFormat::RGBA16F == _format ? Float : Unorm];
+			return m_program[TextureFormat::RGBA16F == _format ? Float
+				:  TextureFormat::RGB10A2 == _format ? Rgb10a2
+				:  Unorm
+				];
 		}
 
 		enum Enum
 		{
 			Unorm,
 			Float,
+			Rgb10a2,
 
 			Count
 		};
@@ -1692,7 +1696,7 @@ namespace bgfx
 		}
 
 		/// Returns true if item is compute command.
-		bool decode(uint64_t _key, ViewId _viewRemap[BGFX_CONFIG_MAX_VIEWS])
+		bool decode(uint64_t _key, const ViewId _viewRemap[BGFX_CONFIG_MAX_VIEWS])
 		{
 			m_view = _viewRemap[(_key & kSortKeyViewMask) >> kSortKeyViewBitShift];
 
@@ -6421,9 +6425,6 @@ namespace bgfx
 			stats.numUniforms             = m_uniformHandle.getNumHandles();
 			stats.numVertexBuffers        = m_vertexBufferHandle.getNumHandles();
 			stats.numVertexLayouts        = m_layoutHandle.getNumHandles();
-
-			stats.textureMemoryUsed = m_textureMemoryUsed;
-			stats.rtMemoryUsed      = m_rtMemoryUsed;
 
 			stats.numDrawCallsPeak  = m_numDrawCallsPeak;
 
