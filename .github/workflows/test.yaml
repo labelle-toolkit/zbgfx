@@ -88,10 +88,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # labelle-toolkit has no `linux-large`/`windows-large` runners, so those
+        # legs sat queued for 24 h and were then cancelled. Use the standard
+        # GitHub-hosted runners instead.
+        # No macOS leg (owner decision): a Linux cross-compile cannot build
+        # bgfx/bx without the Apple SDK headers, and labelle-bgfx's macOS
+        # "bgfx backend build + test" job already builds this pin on macOS.
         os:
-          - linux-large
-          - macos-15-large
-          - windows-large
+          - ubuntu-latest
+          - windows-latest
 
     runs-on: ${{matrix.os}}
     name: "Build examples"
@@ -102,10 +107,11 @@ jobs:
         with:
           submodules: false
 
-      - if: matrix.os == 'linux-large'
+      - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo ln -s /usr/lib/x86_64-linux-gnu/libX11.so.6 /usr/lib/x86_64-linux-gnu/libX11.so
-          sudo apt install libgl-dev
+          sudo apt-get update
+          sudo apt-get install -y libgl-dev
 
       - name: Install Zig
         uses: mlugg/setup-zig@v2
