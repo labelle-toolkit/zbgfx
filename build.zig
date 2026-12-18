@@ -26,9 +26,20 @@ pub fn build(b: *std.Build) !void {
         .flags = &.{ "-std=c++20", "-fno-exceptions", "-fno-rtti" },
     });
     bxInclude(b, program_status_tests, target, optimize);
-    const test_step = b.step("test", "Run generic Vulkan surface-coordinate and program-status tests");
+    // vkGetPhysicalDeviceProperties2 pNext chain: only structs whose extension
+    // the device exposes (libs/bgfx/src/physical_device_properties_vk.h).
+    const properties_chain_tests = b.addExecutable(.{
+        .name = "vulkan-properties-chain-tests",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    properties_chain_tests.root_module.addCSourceFile(.{
+        .file = b.path("tests/vulkan_properties_chain.cpp"),
+        .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
+    });
+    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain and program-status tests");
     test_step.dependOn(&b.addRunArtifact(rotation_tests).step);
     test_step.dependOn(&b.addRunArtifact(program_status_tests).step);
+    test_step.dependOn(&b.addRunArtifact(properties_chain_tests).step);
 
     //
     // OPTIONS
