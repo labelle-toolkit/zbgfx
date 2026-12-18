@@ -100,8 +100,7 @@ jobs:
 
     runs-on: ${{matrix.os}}
     name: "Build examples"
-    # Standard runners have fewer cores than the large ones.
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -111,7 +110,8 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo ln -s /usr/lib/x86_64-linux-gnu/libX11.so.6 /usr/lib/x86_64-linux-gnu/libX11.so
-          sudo apt install libgl-dev
+          sudo apt-get update
+          sudo apt-get install -y libgl-dev
 
       - name: Install Zig
         uses: mlugg/setup-zig@v2
