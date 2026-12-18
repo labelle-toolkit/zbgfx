@@ -2072,7 +2072,12 @@ VK_IMPORT_INSTANCE
 				if (vkGetPhysicalDeviceProperties2KHR) {
 					VkPhysicalDeviceProperties2KHR pdp2;
 					pdp2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-					pdp2.pNext = &m_deviceShadingRateImageProperties;
+					// labelle: chain only what the device supports (labelle-bgfx#323);
+					// upstream chains the shading-rate struct unconditionally.
+					pdp2.pNext = PhysicalDevicePropertiesChainVK::build(
+						  s_extension[Extension::KHR_fragment_shading_rate].m_supported
+						, m_deviceShadingRateImageProperties
+						);
 
 					vkGetPhysicalDeviceProperties2KHR(m_physicalDevice, &pdp2);
 					m_deviceProperties = pdp2.properties;
