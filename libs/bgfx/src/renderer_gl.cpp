@@ -7,6 +7,7 @@
 
 #if (BGFX_CONFIG_RENDERER_OPENGLES || BGFX_CONFIG_RENDERER_OPENGL)
 #	include "renderer_gl.h"
+#	include "screenshot_readback_gl.h"
 #	include <bx/pixelformat.h>
 #	include <bx/timer.h>
 #	include <bx/scanner.h>
@@ -3352,6 +3353,8 @@ namespace bgfx { namespace gl
 
 		void shutdown()
 		{
+			m_screenShotReadback.shutdown();
+
 			if (m_vaoSupport)
 			{
 				GL_CHECK(glBindVertexArray(0) );
@@ -4252,6 +4255,28 @@ namespace bgfx { namespace gl
 				GL_CHECK(glBindFramebuffer(GL_READ_FRAMEBUFFER, frameBuffer.swapChainReadFbo() ) );
 			}
 
+			{
+				const TextureFormat::Enum readFormat = GL_RGBA == m_readPixelsFmt
+					? TextureFormat::RGBA8
+					: TextureFormat::BGRA8
+					;
+				const TextureFormat::Enum wantedFormat = isValid(_handle)
+					? m_frameBuffers[_handle.idx].m_desc.formatColor
+					: m_mainSwapChain.formatColor
+					;
+				const bool swizzle = wantedFormat != readFormat
+					&& (TextureFormat::RGBA8 == wantedFormat || TextureFormat::BGRA8 == wantedFormat)
+					;
+
+				if (!isValid(_handle)
+				&&  m_screenShotReadback.request(_filePath, width, height, m_readPixelsFmt, swizzle ? wantedFormat : readFormat, swizzle) )
+				{
+					m_glctx.makeCurrent(NULL);
+					GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_backBufferFbo) );
+					return;
+				}
+			}
+
 			uint32_t length = width*height*4;
 			uint8_t* data = (uint8_t*)bx::allocPtr(g_allocatorBlk, length);
 
@@ -4294,6 +4319,15 @@ namespace bgfx { namespace gl
 
 			m_glctx.makeCurrent(NULL);
 			GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_backBufferFbo) );
+		}
+
+		void pollScreenShots() override
+		{
+			if (!m_screenShotReadback.m_ring.empty() )
+			{
+				m_glctx.makeCurrent(NULL);
+				m_screenShotReadback.poll();
+			}
 		}
 
 		void invalidateOcclusionQuery(OcclusionQueryHandle _handle) override
@@ -5955,6 +5989,7 @@ namespace bgfx { namespace gl
 		uint64_t m_hash;
 
 		GLenum m_readPixelsFmt;
+		ScreenShotReadbackGL m_screenShotReadback;
 		GLuint m_backBufferFbo;
 		GLuint m_msaaBackBufferFbo;
 		GLuint m_msaaBackBufferRbos[2];

@@ -140,5 +140,28 @@ int main()
 			CHECK(!transform.readLogicalPixels(physical+1, dstPitch, sizeof(physical)-1, physical, srcPitch, sizeof(physical), bpp));
 		}
 	}
-	puts("PASS supported/unsupported/mirror/inherit selection; 0/90/180/270 asymmetric rect, clipping, projection/pixel-center agreement, bijection and padded readback (1..16 byte pixels)");
+	// Several tiles, partial edge tiles and padded rows: the tiled walk must
+	// agree with mapPixel() for every pixel (labelle-bgfx#300).
+	for (unsigned angle = 0; angle < 4; ++angle)
+	{
+		const SurfaceRotationVK transform(70, 45, SurfaceRotationVK::Rotation(angle));
+		for (unsigned bpp = 3; bpp <= 4; ++bpp)
+		{
+			static unsigned char physical[80*80*4], logical[80*80*4];
+			const unsigned srcPitch = transform.physicalWidth()*bpp+5, dstPitch = 70*bpp+7;
+			for (unsigned i = 0; i < sizeof(physical); ++i) physical[i] = (unsigned char)(i*7+3);
+			memset(logical, 0xef, sizeof(logical));
+			CHECK(transform.readLogicalPixels(logical, dstPitch, sizeof(logical), physical, srcPitch, sizeof(physical), bpp));
+			for (unsigned y = 0; y < 45; ++y)
+			{
+				for (unsigned x = 0; x < 70; ++x)
+				{
+					const auto p = transform.mapPixel(x, y);
+					CHECK(0 == memcmp(&logical[y*dstPitch+x*bpp], &physical[p.y*srcPitch+p.x*bpp], bpp));
+				}
+				for (unsigned byte = 70*bpp; byte < dstPitch; ++byte) CHECK(logical[y*dstPitch+byte] == 0xef);
+			}
+		}
+	}
+	puts("PASS supported/unsupported/mirror/inherit selection; 0/90/180/270 asymmetric rect, clipping, projection/pixel-center agreement, bijection and padded readback (1..16 byte pixels, multi-tile 3/4 byte pixels)");
 }

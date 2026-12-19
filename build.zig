@@ -36,10 +36,21 @@ pub fn build(b: *std.Build) !void {
         .file = b.path("tests/vulkan_properties_chain.cpp"),
         .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
     });
-    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain and program-status tests");
+    // Async screenshot readback ring (libs/bgfx/src/screenshot_readback.h,
+    // labelle-bgfx#300): request-order delivery and slot reuse.
+    const screenshot_ring_tests = b.addExecutable(.{
+        .name = "screenshot-readback-ring-tests",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    screenshot_ring_tests.root_module.addCSourceFile(.{
+        .file = b.path("tests/screenshot_readback_ring.cpp"),
+        .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
+    });
+    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain, program-status and screenshot-readback tests");
     test_step.dependOn(&b.addRunArtifact(rotation_tests).step);
     test_step.dependOn(&b.addRunArtifact(program_status_tests).step);
     test_step.dependOn(&b.addRunArtifact(properties_chain_tests).step);
+    test_step.dependOn(&b.addRunArtifact(screenshot_ring_tests).step);
 
     //
     // OPTIONS

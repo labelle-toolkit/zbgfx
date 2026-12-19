@@ -13,6 +13,7 @@
 #include <metal-cpp/metal.hpp>
 
 #include "renderer_mtl.h"
+#include "screenshot_readback_mtl.h"
 #include "video_mtl.h"
 #include "renderer.h"
 #include <bx/macros.h>
@@ -1277,6 +1278,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				endEncoding();
 				m_gpuTimer.shutdown();
 				m_cmd.kick(false, true);
+				m_screenShotReadback.shutdown();
 
 				pool->release();
 			}
@@ -1909,6 +1911,11 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				return;
 			}
 
+			if (m_screenShotReadback.request(*this, swapChain, _filePath) )
+			{
+				return;
+			}
+
 			m_blitCommandEncoder = getBlitCommandEncoder();
 #if BX_PLATFORM_OSX
 			m_blitCommandEncoder->synchronizeResource(swapChain->m_screenshotTarget);
@@ -1942,6 +1949,11 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				);
 
 			bx::freePtr(data);
+		}
+
+		void pollScreenShots() override
+		{
+			m_screenShotReadback.poll();
 		}
 
 		void invalidateOcclusionQuery(OcclusionQueryHandle _handle) override
@@ -4468,6 +4480,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		OcclusionQueryMTL m_occlusionQuery;
 		TimerQueryMtl     m_gpuTimer;
 		CommandQueueMtl   m_cmd;
+		ScreenShotReadbackMtl m_screenShotReadback;
 
 		bool m_hasStoreActionStoreAndMultisampleResolve;
 		bool m_hasCPUCacheModesAndStorageModes;

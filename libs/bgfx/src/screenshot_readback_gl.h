@@ -1,0 +1,257 @@
+/*
+ * Copyright 2011-2026 Branimir Karadzic. All rights reserved.
+ * License: https://github.com/bkaradzic/bgfx/blob/master/LICENSE
+ */
+
+#ifndef BGFX_SCREENSHOT_READBACK_GL_H_HEADER_GUARD
+#define BGFX_SCREENSHOT_READBACK_GL_H_HEADER_GUARD
+
+#include "screenshot_readback.h"
+
+// OpenGL side of the async screenshot readback (see screenshot_readback.h).
+// Included by renderer_gl.cpp after renderer_gl.h.
+//
+// Upstream calls glReadPixels into client memory, which makes the driver wait
+// for the GPU to finish the frame. Here glReadPixels writes into a pixel pack
+// buffer instead, which only queues the copy, and a fence is inserted after
+// it; `poll` maps the buffer once the fence has signalled, checked with a zero
+// timeout. Used only for the main back buffer on GL 3.2+/ES 3.0+ (pixel pack
+// buffers, fences and glMapBufferRange); anything else, and WebGL, keeps the
+// blocking path.
+
+#ifndef GL_PIXEL_PACK_BUFFER
+#	define GL_PIXEL_PACK_BUFFER 0x88EB
+#endif // GL_PIXEL_PACK_BUFFER
+
+#ifndef GL_STREAM_READ
+#	define GL_STREAM_READ 0x88E1
+#endif // GL_STREAM_READ
+
+#ifndef GL_SYNC_GPU_COMMANDS_COMPLETE
+#	define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
+#endif // GL_SYNC_GPU_COMMANDS_COMPLETE
+
+#ifndef GL_SYNC_FLUSH_COMMANDS_BIT
+#	define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
+#endif // GL_SYNC_FLUSH_COMMANDS_BIT
+
+#ifndef GL_TIMEOUT_EXPIRED
+#	define GL_TIMEOUT_EXPIRED 0x911B
+#endif // GL_TIMEOUT_EXPIRED
+
+#ifndef GL_MAP_READ_BIT
+#	define GL_MAP_READ_BIT 0x0001
+#endif // GL_MAP_READ_BIT
+
+namespace bgfx { namespace gl
+{
+	struct ScreenShotSlotGL
+	{
+		ScreenShotSlotGL()
+			: pbo(0)
+			, capacity(0)
+			, sync(NULL)
+			, swizzle(false)
+		{
+		}
+
+		ScreenShotRequest request;
+		GLuint            pbo;
+		uint32_t          capacity;
+		GLsync            sync;
+		bool              swizzle; // deliver BGRA<->RGBA swapped, as upstream does
+	};
+
+	struct ScreenShotReadbackGL
+	{
+		using Ring = ScreenShotReadbackRingT<ScreenShotSlotGL, 3>;
+
+		static bool supported()
+		{
+			return true
+				&& BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK
+				&& !BX_ENABLED(BX_PLATFORM_EMSCRIPTEN)
+				&& (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL) || BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 30) )
+				&& NULL != glFenceSync
+				&& NULL != glClientWaitSync
+				&& NULL != glDeleteSync
+				&& NULL != glMapBufferRange
+				&& NULL != glUnmapBuffer
+				;
+		}
+
+		// Queue the readback of the currently bound read framebuffer (the main
+		// back buffer). False when the async path cannot be used, and the caller
+		// falls back to the blocking glReadPixels.
+		bool request(const char* _filePath, uint32_t _width, uint32_t _height, GLenum _readFormat, TextureFormat::Enum _format, bool _swizzle)
+		{
+			if (!supported() )
+			{
+				return false;
+			}
+
+			if (m_ring.full() )
+			{
+				waitAndDeliverOldest();
+			}
+
+			const uint32_t length = _width*_height*4;
+			ScreenShotSlotGL& slot = m_ring.back();
+
+			if (slot.capacity < length)
+			{
+				if (0 == slot.pbo)
+				{
+					GL_CHECK(glGenBuffers(1, &slot.pbo) );
+				}
+
+				GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.pbo) );
+				GL_CHECK(glBufferData(GL_PIXEL_PACK_BUFFER, length, NULL, GL_STREAM_READ) );
+				slot.capacity = length;
+			}
+			else
+			{
+				GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.pbo) );
+			}
+
+			// With a pack buffer bound the last argument is an offset into it.
+			GL_CHECK(glReadPixels(0
+				, 0
+				, _width
+				, _height
+				, _readFormat
+				, GL_UNSIGNED_BYTE
+				, NULL
+				) );
+			GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, 0) );
+
+			slot.sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+
+			if (NULL == slot.sync)
+			{
+				return false;
+			}
+
+			slot.swizzle = _swizzle;
+			slot.request.setPath(_filePath);
+			slot.request.width  = _width;
+			slot.request.height = _height;
+			slot.request.pitch  = _width*4;
+			slot.request.format = uint32_t(_format);
+			m_ring.push();
+
+			return true;
+		}
+
+		// Called once per frame on the render thread, with the main context
+		// current: deliver every finished readback, oldest first, without
+		// waiting for the GPU.
+		void poll()
+		{
+			m_ring.drain(
+				  [](ScreenShotSlotGL& _slot) { return isDone(_slot); }
+				, [&](ScreenShotSlotGL& _slot) { deliver(_slot); }
+				);
+		}
+
+		// Wait for and deliver everything still pending, then free the buffers.
+		void shutdown()
+		{
+			while (!m_ring.empty() )
+			{
+				waitAndDeliverOldest();
+			}
+
+			for (uint32_t ii = 0; ii < Ring::kMax; ++ii)
+			{
+				ScreenShotSlotGL& slot = m_ring.slot(ii);
+
+				if (0 != slot.pbo)
+				{
+					GL_CHECK(glDeleteBuffers(1, &slot.pbo) );
+					slot.pbo      = 0;
+					slot.capacity = 0;
+				}
+			}
+
+			bx::free(g_allocator, m_swizzled);
+			m_swizzled         = NULL;
+			m_swizzledCapacity = 0;
+		}
+
+		static bool isDone(const ScreenShotSlotGL& _slot)
+		{
+			// GL_WAIT_FAILED counts as done: deliver() then finds nothing to map.
+			return GL_TIMEOUT_EXPIRED != glClientWaitSync(_slot.sync, 0, 0);
+		}
+
+		void deliver(ScreenShotSlotGL& _slot)
+		{
+			const ScreenShotRequest& req = _slot.request;
+			const uint32_t length = req.height*req.pitch;
+
+			glDeleteSync(_slot.sync);
+			_slot.sync = NULL;
+
+			GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, _slot.pbo) );
+			const void* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, length, GL_MAP_READ_BIT);
+
+			if (NULL != data)
+			{
+				if (_slot.swizzle)
+				{
+					if (m_swizzledCapacity < length)
+					{
+						bx::free(g_allocator, m_swizzled);
+						m_swizzled         = static_cast<uint8_t*>(bx::alloc(g_allocator, length) );
+						m_swizzledCapacity = NULL != m_swizzled ? length : 0;
+					}
+
+					if (NULL != m_swizzled)
+					{
+						bimg::imageSwizzleBgra8(m_swizzled, req.pitch, req.width, req.height, data, req.pitch);
+					}
+
+					data = m_swizzled;
+				}
+
+				if (NULL != data)
+				{
+					g_callback->screenShot(
+						  req.filePath
+						, req.width
+						, req.height
+						, req.pitch
+						, TextureFormat::Enum(req.format)
+						, data
+						, length
+						, true
+						);
+				}
+
+				GL_CHECK(glUnmapBuffer(GL_PIXEL_PACK_BUFFER) );
+			}
+			else
+			{
+				BX_TRACE("Screenshot readback %s: unable to map the pixel pack buffer.", req.filePath);
+			}
+
+			GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, 0) );
+		}
+
+		void waitAndDeliverOldest()
+		{
+			ScreenShotSlotGL& slot = m_ring.front();
+			glClientWaitSync(slot.sync, GL_SYNC_FLUSH_COMMANDS_BIT, UINT64_MAX);
+			deliver(slot);
+			m_ring.pop();
+		}
+
+		Ring     m_ring;
+		uint8_t* m_swizzled = NULL; // BGRA<->RGBA swapped capture, reused
+		uint32_t m_swizzledCapacity = 0;
+	};
+
+} /* namespace gl */ } // namespace bgfx
+
+#endif // BGFX_SCREENSHOT_READBACK_GL_H_HEADER_GUARD

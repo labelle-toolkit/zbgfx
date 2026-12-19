@@ -6057,6 +6057,8 @@ namespace bgfx
 
 		virtual void destroyFrameBuffer(FrameBufferHandle _handle) = 0;
 		virtual void requestScreenShot(FrameBufferHandle _handle, const char* _filePath) = 0;
+		// Deliver finished async screenshot readbacks (screenshot_readback.h).
+		virtual void pollScreenShots() {}
 		virtual void invalidateOcclusionQuery(OcclusionQueryHandle _handle) = 0;
 		virtual void setMarker(const char* _name, uint16_t _len) = 0;
 		virtual void setName(Handle _handle, const char* _name, uint16_t _len) = 0;
