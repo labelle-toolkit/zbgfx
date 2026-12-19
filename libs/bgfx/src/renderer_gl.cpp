@@ -2409,6 +2409,8 @@ namespace bgfx { namespace gl
 			m_version     = getGLString(GL_VERSION);
 			m_glslVersion = getGLString(GL_SHADING_LANGUAGE_VERSION);
 
+			m_screenShotReadback.init();
+
 			if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
 			{
 				m_essl310Support = 31 <= getGLVersion(m_glslVersion, "GLSL ES ");

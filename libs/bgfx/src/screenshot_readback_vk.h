@@ -63,8 +63,10 @@ namespace bgfx { namespace vk
 
 		// Called by `submit` before it transitions the swap chain images to
 		// PRESENT and kicks the frame: record the readback of every window this
-		// frame has a screenshot request for. Requests it cannot take stay
-		// unrecorded, and `requestScreenShot` falls back to the blocking path.
+		// frame has a screenshot request for, in request order. It stops at the
+		// first readable request it cannot take: that one and every later one
+		// stay unrecorded and take the blocking path in `requestScreenShot`, so
+		// a later request never overtakes an earlier one.
 		template<typename CtxT>
 		void record(CtxT& _ctx, const Frame* _render)
 		{
@@ -83,16 +85,20 @@ namespace bgfx { namespace vk
 
 				if (!_ctx.isSwapChainReadable(frameBuffer.m_swapChain) )
 				{
-					continue;
+					continue; // never delivered, on either path
 				}
 
 				frameBuffer.resolve();
 
-				if (recordCopy(_ctx, frameBuffer.m_swapChain, screenShot.filePath.getCPtr() ) )
+				if (!recordCopy(_ctx, frameBuffer.m_swapChain, screenShot.filePath.getCPtr() ) )
 				{
-					BX_ASSERT(m_numRecorded < BX_COUNTOF(m_recorded), "Too many screenshot requests in one frame.");
-					m_recorded[m_numRecorded++] = screenShot.handle;
+					// This request takes the blocking path in requestScreenShot;
+					// the later ones must too, or they would overtake it.
+					break;
 				}
+
+				BX_ASSERT(m_numRecorded < BX_COUNTOF(m_recorded), "Too many screenshot requests in one frame.");
+				m_recorded[m_numRecorded++] = screenShot.handle;
 			}
 		}
 
@@ -162,28 +168,8 @@ namespace bgfx { namespace vk
 			readback.copyImageToBuffer(_ctx.m_commandBuffer, slot.buffer, layout, VK_IMAGE_ASPECT_COLOR_BIT);
 			readback.destroy();
 
-			// Make the transfer write available to the host: the fence alone
-			// does not, per the spec (same as bgfx's texture readback, which
-			// sets a TRANSFER -> HOST memory barrier after its copy).
-			{
-				VkMemoryBarrier mb;
-				mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-				mb.pNext         = NULL;
-				mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-				mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-				vkCmdPipelineBarrier(
-					  _ctx.m_commandBuffer
-					, VK_PIPELINE_STAGE_TRANSFER_BIT
-					, VK_PIPELINE_STAGE_HOST_BIT
-					, 0
-					, 1
-					, &mb
-					, 0
-					, NULL
-					, 0
-					, NULL
-					);
-			}
+			// copyImageToBuffer ends with a TRANSFER -> HOST memory barrier, so
+			// the copy is visible to the host once the fence has signalled.
 
 			slot.submission    = _ctx.m_cmd.m_submitted;
 			slot.frameInFlight = _ctx.m_cmd.m_currentFrameInFlight;

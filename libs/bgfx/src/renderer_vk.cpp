@@ -3672,10 +3672,6 @@ VK_IMPORT_DEVICE
 				return;
 			}
 
-			// The blocking readback below delivers at once: deliver the earlier
-			// async requests first, to keep request order.
-			m_screenShotReadback.flush(*this);
-
 			FrameBufferVK& frameBuffer = getFrameBuffer(_fbh);
 			const SwapChainVK& swapChain = frameBuffer.m_swapChain;
 
@@ -3684,6 +3680,10 @@ VK_IMPORT_DEVICE
 				BX_TRACE("Unable to capture screenshot %s.", _filePath);
 				return;
 			}
+
+			// The blocking readback below delivers at once: deliver the earlier
+			// async requests first, to keep request order.
+			m_screenShotReadback.flush(*this);
 
 			frameBuffer.resolve();
 

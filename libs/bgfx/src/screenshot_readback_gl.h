@@ -15,9 +15,9 @@
 // for the GPU to finish the frame. Here glReadPixels writes into a pixel pack
 // buffer instead, which only queues the copy, and a fence is inserted after
 // it; `poll` maps the buffer once the fence has signalled, checked with a zero
-// timeout. Used only for the main back buffer on GL 3.2+/ES 3.0+ (pixel pack
-// buffers, fences and glMapBufferRange); anything else, and WebGL, keeps the
-// blocking path.
+// timeout. Used only for the main back buffer, on a context whose version
+// (checked at init) has pixel pack buffers, fences and glMapBufferRange: GL
+// 3.2+ or ES 3.0+. Anything else, and WebGL, keeps the blocking path.
 
 #ifndef GL_PIXEL_PACK_BUFFER
 #	define GL_PIXEL_PACK_BUFFER 0x88EB
@@ -47,6 +47,14 @@
 #	define GL_CONDITION_SATISFIED 0x911C
 #endif // GL_CONDITION_SATISFIED
 
+#ifndef GL_MAJOR_VERSION
+#	define GL_MAJOR_VERSION 0x821B
+#endif // GL_MAJOR_VERSION
+
+#ifndef GL_MINOR_VERSION
+#	define GL_MINOR_VERSION 0x821C
+#endif // GL_MINOR_VERSION
+
 #ifndef GL_MAP_READ_BIT
 #	define GL_MAP_READ_BIT 0x0001
 #endif // GL_MAP_READ_BIT
@@ -74,9 +82,29 @@ namespace bgfx { namespace gl
 	{
 		using Ring = ScreenShotReadbackRingT<ScreenShotSlotGL, 3>;
 
-		static bool supported()
+		// Called once the context is current, at renderer init: the async path
+		// needs fences (core in GL 3.2 and ES 3.0). A non-NULL entry point
+		// alone does not prove the context supports them.
+		void init()
+		{
+			GLint major = 0;
+			GLint minor = 0;
+			// GL_MAJOR_VERSION exists from GL 3.0 / ES 3.0; older contexts
+			// report an error and leave the values at 0, so clear it.
+			glGetIntegerv(GL_MAJOR_VERSION, &major);
+			glGetIntegerv(GL_MINOR_VERSION, &minor);
+			while (GL_NO_ERROR != glGetError() ) {}
+
+			m_contextSupported = BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES)
+				? 3 <= major
+				: 3 < major || (3 == major && 2 <= minor)
+				;
+		}
+
+		bool supported() const
 		{
 			return true
+				&& m_contextSupported
 				&& BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK
 				&& !BX_ENABLED(BX_PLATFORM_EMSCRIPTEN)
 				&& (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL) || BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 30) )
@@ -140,6 +168,11 @@ namespace bgfx { namespace gl
 				return false;
 			}
 
+			// Submit the copy and the fence now (no wait): a frame that does
+			// not present, e.g. on a pbuffer, would otherwise leave them queued
+			// in the driver and the capture pending.
+			GL_CHECK(glFlush() );
+
 			slot.swizzle = _swizzle;
 			slot.request.setPath(_filePath);
 			slot.request.width  = _width;
@@ -190,9 +223,9 @@ namespace bgfx { namespace gl
 				}
 			}
 
-			bx::free(g_allocator, m_swizzled);
-			m_swizzled         = NULL;
-			m_swizzledCapacity = 0;
+			bx::free(g_allocator, m_pixels);
+			m_pixels         = NULL;
+			m_pixelsCapacity = 0;
 		}
 
 		static bool isDone(const ScreenShotSlotGL& _slot)
@@ -223,28 +256,36 @@ namespace bgfx { namespace gl
 
 			if (NULL != data)
 			{
-				if (_slot.swizzle)
+				// The mapping is read-only, and CallbackI::screenShot may write
+				// into the pixels (bgfx's default callback swizzles RGBA8 in
+				// place), so the callback always gets writable CPU memory, kept
+				// between captures, like the blocking path's allocation.
+				if (m_pixelsCapacity < length)
 				{
-					if (m_swizzledCapacity < length)
-					{
-						bx::free(g_allocator, m_swizzled);
-						m_swizzled         = static_cast<uint8_t*>(bx::alloc(g_allocator, length) );
-						m_swizzledCapacity = NULL != m_swizzled ? length : 0;
-					}
+					bx::free(g_allocator, m_pixels);
+					m_pixels         = static_cast<uint8_t*>(bx::alloc(g_allocator, length) );
+					m_pixelsCapacity = NULL != m_pixels ? length : 0;
+				}
 
-					if (NULL != m_swizzled)
+				if (NULL != m_pixels)
+				{
+					if (_slot.swizzle)
 					{
-						bimg::imageSwizzleBgra8(m_swizzled, req.pitch, req.width, req.height, data, req.pitch);
+						bimg::imageSwizzleBgra8(m_pixels, req.pitch, req.width, req.height, data, req.pitch);
 					}
 					else
 					{
-						BX_TRACE("Screenshot readback %s: out of memory.", req.filePath);
+						bx::memCopy(m_pixels, data, length);
 					}
-
-					data = m_swizzled;
+				}
+				else
+				{
+					BX_TRACE("Screenshot readback %s: out of memory.", req.filePath);
 				}
 
-				if (NULL != data)
+				GL_CHECK(glUnmapBuffer(GL_PIXEL_PACK_BUFFER) );
+
+				if (NULL != m_pixels)
 				{
 					g_callback->screenShot(
 						  req.filePath
@@ -252,13 +293,11 @@ namespace bgfx { namespace gl
 						, req.height
 						, req.pitch
 						, TextureFormat::Enum(req.format)
-						, data
+						, m_pixels
 						, length
 						, true
 						);
 				}
-
-				GL_CHECK(glUnmapBuffer(GL_PIXEL_PACK_BUFFER) );
 			}
 			else
 			{
@@ -277,8 +316,9 @@ namespace bgfx { namespace gl
 		}
 
 		Ring     m_ring;
-		uint8_t* m_swizzled = NULL; // BGRA<->RGBA swapped capture, reused
-		uint32_t m_swizzledCapacity = 0;
+		bool     m_contextSupported = false;
+		uint8_t* m_pixels = NULL; // writable copy handed to the callback, reused
+		uint32_t m_pixelsCapacity = 0;
 	};
 
 } /* namespace gl */ } // namespace bgfx
