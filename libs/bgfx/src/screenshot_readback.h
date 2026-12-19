@@ -43,7 +43,11 @@ namespace bgfx
 		{
 			const size_t len = NULL != _filePath ? strlen(_filePath) : 0;
 			const size_t num = len < kMaxPath - 1 ? len : kMaxPath - 1;
-			memcpy(filePath, _filePath, num);
+			if (0 != num)
+			{
+				// memcpy with a NULL source is undefined even for zero bytes.
+				memcpy(filePath, _filePath, num);
+			}
 			filePath[num] = '\0';
 		}
 
