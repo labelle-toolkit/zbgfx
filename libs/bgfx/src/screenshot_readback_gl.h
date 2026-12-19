@@ -35,9 +35,17 @@
 #	define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
 #endif // GL_SYNC_FLUSH_COMMANDS_BIT
 
+#ifndef GL_ALREADY_SIGNALED
+#	define GL_ALREADY_SIGNALED 0x911A
+#endif // GL_ALREADY_SIGNALED
+
 #ifndef GL_TIMEOUT_EXPIRED
 #	define GL_TIMEOUT_EXPIRED 0x911B
 #endif // GL_TIMEOUT_EXPIRED
+
+#ifndef GL_CONDITION_SATISFIED
+#	define GL_CONDITION_SATISFIED 0x911C
+#endif // GL_CONDITION_SATISFIED
 
 #ifndef GL_MAP_READ_BIT
 #	define GL_MAP_READ_BIT 0x0001
@@ -154,13 +162,21 @@ namespace bgfx { namespace gl
 				);
 		}
 
-		// Wait for and deliver everything still pending, then free the buffers.
-		void shutdown()
+		// Wait for and deliver everything still pending, with the main context
+		// current. Called before a blocking readback so that it cannot overtake
+		// earlier async requests.
+		void flush()
 		{
 			while (!m_ring.empty() )
 			{
 				waitAndDeliverOldest();
 			}
+		}
+
+		// Wait for and deliver everything still pending, then free the buffers.
+		void shutdown()
+		{
+			flush();
 
 			for (uint32_t ii = 0; ii < Ring::kMax; ++ii)
 			{
@@ -181,7 +197,7 @@ namespace bgfx { namespace gl
 
 		static bool isDone(const ScreenShotSlotGL& _slot)
 		{
-			// GL_WAIT_FAILED counts as done: deliver() then finds nothing to map.
+			// GL_WAIT_FAILED counts as done: deliver() then drops the capture.
 			return GL_TIMEOUT_EXPIRED != glClientWaitSync(_slot.sync, 0, 0);
 		}
 
@@ -190,8 +206,17 @@ namespace bgfx { namespace gl
 			const ScreenShotRequest& req = _slot.request;
 			const uint32_t length = req.height*req.pitch;
 
+			const GLenum syncStatus = glClientWaitSync(_slot.sync, 0, 0);
 			glDeleteSync(_slot.sync);
 			_slot.sync = NULL;
+
+			if (GL_ALREADY_SIGNALED != syncStatus
+			&&  GL_CONDITION_SATISFIED != syncStatus)
+			{
+				// Never hand over pixels the GPU may not have written.
+				BX_TRACE("Screenshot readback %s: waiting for the copy failed.", req.filePath);
+				return;
+			}
 
 			GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, _slot.pbo) );
 			const void* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, length, GL_MAP_READ_BIT);
@@ -210,6 +235,10 @@ namespace bgfx { namespace gl
 					if (NULL != m_swizzled)
 					{
 						bimg::imageSwizzleBgra8(m_swizzled, req.pitch, req.width, req.height, data, req.pitch);
+					}
+					else
+					{
+						BX_TRACE("Screenshot readback %s: out of memory.", req.filePath);
 					}
 
 					data = m_swizzled;

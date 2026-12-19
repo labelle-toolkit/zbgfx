@@ -1916,6 +1916,10 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				return;
 			}
 
+			// The blocking readback below delivers at once: deliver the earlier
+			// async requests first, to keep request order.
+			m_screenShotReadback.flush();
+
 			m_blitCommandEncoder = getBlitCommandEncoder();
 #if BX_PLATFORM_OSX
 			m_blitCommandEncoder->synchronizeResource(swapChain->m_screenshotTarget);

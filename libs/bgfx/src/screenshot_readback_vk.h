@@ -90,6 +90,7 @@ namespace bgfx { namespace vk
 
 				if (recordCopy(_ctx, frameBuffer.m_swapChain, screenShot.filePath.getCPtr() ) )
 				{
+					BX_ASSERT(m_numRecorded < BX_COUNTOF(m_recorded), "Too many screenshot requests in one frame.");
 					m_recorded[m_numRecorded++] = screenShot.handle;
 				}
 			}
@@ -208,15 +209,25 @@ namespace bgfx { namespace vk
 				);
 		}
 
-		// Wait for and deliver everything still pending, then free the buffers.
-		// Call before the command queue shuts down (it releases them).
+		// Wait for and deliver everything still pending. `requestScreenShot`
+		// calls it before a blocking readback so that one cannot overtake
+		// earlier async requests (it runs after `submit` kicked the frame, so
+		// nothing pending is in a half-built command buffer).
 		template<typename CtxT>
-		void shutdown(CtxT& _ctx)
+		void flush(CtxT& _ctx)
 		{
 			while (!m_ring.empty() )
 			{
 				waitAndDeliverOldest(_ctx);
 			}
+		}
+
+		// Wait for and deliver everything still pending, then free the buffers.
+		// Call before the command queue shuts down (it releases them).
+		template<typename CtxT>
+		void shutdown(CtxT& _ctx)
+		{
+			flush(_ctx);
 
 			for (uint32_t ii = 0; ii < Ring::kMax; ++ii)
 			{
@@ -261,33 +272,49 @@ namespace bgfx { namespace vk
 			_slot.capacity = 0;
 		}
 
-		// True once the submission that carries the copy has finished on the
-		// GPU (or failed). Never waits.
+		// State of the submission that carries the copy, without waiting:
+		// VK_SUCCESS once it finished, VK_TIMEOUT while pending (or still in
+		// the command buffer being recorded), an error if the wait failed.
 		template<typename CtxT>
-		static bool isDone(CtxT& _ctx, const ScreenShotSlotVK& _slot)
+		static VkResult status(CtxT& _ctx, const ScreenShotSlotVK& _slot)
 		{
 			const uint64_t submitted = _ctx.m_cmd.m_submitted;
 
 			if (submitted <= _slot.submission)
 			{
-				return false; // still in the command buffer being recorded
+				return VK_TIMEOUT; // still in the command buffer being recorded
 			}
 
 			if (submitted - _slot.submission >= _ctx.m_maxFrameLatency)
 			{
-				return true; // its fence was waited on before being reused
+				return VK_SUCCESS; // its fence was waited on before being reused
 			}
 
 			// A zero timeout polls the fence (vkGetFenceStatus is not imported).
-			const VkResult result = vkWaitForFences(_ctx.m_device, 1, &_ctx.m_cmd.m_commandList[_slot.frameInFlight].m_fence, VK_TRUE, 0);
-			return VK_TIMEOUT != result;
+			return vkWaitForFences(_ctx.m_device, 1, &_ctx.m_cmd.m_commandList[_slot.frameInFlight].m_fence, VK_TRUE, 0);
+		}
+
+		// True once the copy finished on the GPU, or the wait failed (then
+		// `deliver` drops it). Never waits.
+		template<typename CtxT>
+		static bool isDone(CtxT& _ctx, const ScreenShotSlotVK& _slot)
+		{
+			return VK_TIMEOUT != status(_ctx, _slot);
 		}
 
 		template<typename CtxT>
 		void deliver(CtxT& _ctx, ScreenShotSlotVK& _slot)
 		{
-			BX_UNUSED(_ctx);
 			const ScreenShotRequest& req = _slot.request;
+
+			if (VK_SUCCESS != status(_ctx, _slot)
+			||  NULL == _slot.mapped)
+			{
+				// Never hand over pixels the GPU may not have written.
+				BX_TRACE("Screenshot readback %s failed on the GPU.", req.filePath);
+				return;
+			}
+
 			const TextureFormat::Enum format = TextureFormat::Enum(req.format);
 			const uint32_t size = req.height * req.pitch;
 			const void* src = _slot.mapped;

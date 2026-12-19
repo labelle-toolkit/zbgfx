@@ -4242,6 +4242,16 @@ namespace bgfx { namespace gl
 				return;
 			}
 
+			if (isValid(_handle)
+			&&  !m_screenShotReadback.m_ring.empty() )
+			{
+				// This capture takes the blocking path and delivers at once:
+				// deliver the earlier async requests first (they belong to the
+				// main context), to keep request order.
+				m_glctx.makeCurrent(NULL);
+				m_screenShotReadback.flush();
+			}
+
 			m_glctx.makeCurrent(swapChain);
 
 			if (isValid(_handle)
@@ -4274,6 +4284,14 @@ namespace bgfx { namespace gl
 					m_glctx.makeCurrent(NULL);
 					GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_backBufferFbo) );
 					return;
+				}
+
+				if (!isValid(_handle) )
+				{
+					// The async path could not take this main back buffer
+					// capture (its context is current): deliver the earlier
+					// async requests before the blocking one below.
+					m_screenShotReadback.flush();
 				}
 			}
 

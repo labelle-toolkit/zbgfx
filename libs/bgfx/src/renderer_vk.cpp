@@ -3672,6 +3672,10 @@ VK_IMPORT_DEVICE
 				return;
 			}
 
+			// The blocking readback below delivers at once: deliver the earlier
+			// async requests first, to keep request order.
+			m_screenShotReadback.flush(*this);
+
 			FrameBufferVK& frameBuffer = getFrameBuffer(_fbh);
 			const SwapChainVK& swapChain = frameBuffer.m_swapChain;
 

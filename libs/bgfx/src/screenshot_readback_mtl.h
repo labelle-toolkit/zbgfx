@@ -125,14 +125,21 @@ namespace bgfx { namespace mtl
 				);
 		}
 
-		// Wait for and deliver everything still pending (shutdown), then free
-		// the buffers.
-		void shutdown()
+		// Wait for and deliver everything still pending. Called before a
+		// blocking readback so that it cannot overtake earlier async requests.
+		void flush()
 		{
 			while (!m_ring.empty() )
 			{
 				waitAndDeliverOldest();
 			}
+		}
+
+		// Wait for and deliver everything still pending (shutdown), then free
+		// the buffers.
+		void shutdown()
+		{
+			flush();
 
 			for (uint32_t ii = 0; ii < Ring::kMax; ++ii)
 			{

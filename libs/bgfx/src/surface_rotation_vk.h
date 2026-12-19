@@ -196,20 +196,22 @@ namespace bgfx { namespace vk
 					const uint32_t xEnd = width-tx < kTile ? width : tx+kTile;
 					for (uint32_t yy = ty; yy < yEnd; ++yy)
 					{
+						// Byte offsets, not pointers: stepping a pointer past the
+						// last pixel of a row would form an out-of-range pointer.
 						uint8_t* out = dst+uint64_t(yy)*_dstPitch+uint64_t(tx)*_bytesPerPixel;
-						const uint8_t* in = src+(origin+int64_t(tx)*stepX+int64_t(yy)*stepY);
+						int64_t in = origin+int64_t(tx)*stepX+int64_t(yy)*stepY;
 						if (4 == _bytesPerPixel)
 						{
 							for (uint32_t xx = tx; xx < xEnd; ++xx, out += 4, in += stepX)
 							{
-								memcpy(out, in, 4);
+								memcpy(out, src+in, 4);
 							}
 						}
 						else
 						{
 							for (uint32_t xx = tx; xx < xEnd; ++xx, out += _bytesPerPixel, in += stepX)
 							{
-								memcpy(out, in, _bytesPerPixel);
+								memcpy(out, src+in, _bytesPerPixel);
 							}
 						}
 					}
