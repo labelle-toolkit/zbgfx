@@ -161,6 +161,29 @@ namespace bgfx { namespace vk
 			readback.copyImageToBuffer(_ctx.m_commandBuffer, slot.buffer, layout, VK_IMAGE_ASPECT_COLOR_BIT);
 			readback.destroy();
 
+			// Make the transfer write available to the host: the fence alone
+			// does not, per the spec (same as bgfx's texture readback, which
+			// sets a TRANSFER -> HOST memory barrier after its copy).
+			{
+				VkMemoryBarrier mb;
+				mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+				mb.pNext         = NULL;
+				mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+				mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+				vkCmdPipelineBarrier(
+					  _ctx.m_commandBuffer
+					, VK_PIPELINE_STAGE_TRANSFER_BIT
+					, VK_PIPELINE_STAGE_HOST_BIT
+					, 0
+					, 1
+					, &mb
+					, 0
+					, NULL
+					, 0
+					, NULL
+					);
+			}
+
 			slot.submission    = _ctx.m_cmd.m_submitted;
 			slot.frameInFlight = _ctx.m_cmd.m_currentFrameInFlight;
 			slot.rotation      = _swapChain.m_rotation;
