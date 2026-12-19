@@ -81,6 +81,12 @@ pub fn build(b: *std.Build) !void {
         // (VideoToolbox + CoreMedia + CoreVideo on Apple). Default OFF; opt in
         // per project.
         .video = b.option(bool, "video", "Compile bgfx's native video decoder (BGFX_CONFIG_VIDEO)") orelse false,
+        // Asynchronous screenshot readback (fork patch, labelle-bgfx#300): the
+        // screenShot callback arrives one to two frames after the request.
+        // Turn it off to get upstream's blocking readback back, e.g. for code
+        // that calls requestScreenShot, then frame() once, and expects the
+        // capture to be done.
+        .screenshot_async_readback = b.option(bool, "screenshot_async_readback", "Read screenshots back asynchronously on Metal/Vulkan/GL (BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK)") orelse true,
         // shaderc is a host-side codegen tool that pulls in a large native
         // toolchain (glslang, spirv-tools, ...); it cannot be built for wasm.
         // Default it off for emscripten (it can still be forced on).
@@ -286,6 +292,7 @@ pub fn build(b: *std.Build) !void {
 
     bgfx.root_module.addCMacro("BGFX_CONFIG_MULTITHREADED", if (options.multithread) "1" else "0");
     bgfx.root_module.addCMacro("BGFX_CONFIG_VIDEO", if (options.video) "1" else "0");
+    bgfx.root_module.addCMacro("BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK", if (options.screenshot_async_readback) "1" else "0");
 
     bgfx.root_module.addIncludePath(b.path("includes"));
 

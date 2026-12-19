@@ -60,8 +60,10 @@ captures are delivered at shutdown. D3D11/D3D12 keep the blocking readback.
 
 The patch lives in `libs/bgfx/src/screenshot_readback*.h` plus a few hook
 lines in each renderer (and a `pollScreenShots` hook in `bgfx.cpp`), so syncs
-with upstream stay small merges. Define `BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK`
-to 0 to get upstream's blocking behaviour back.
+with upstream stay small merges. Build with `-Dscreenshot_async_readback=false`
+(it sets `BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK` to 0) to get upstream's
+blocking behaviour back, for code that requests a screenshot, calls `frame()`
+once and expects the capture to be done.
 
 ## License
 

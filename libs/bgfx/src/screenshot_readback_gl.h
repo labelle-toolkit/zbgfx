@@ -142,7 +142,23 @@ namespace bgfx { namespace gl
 				}
 
 				GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, slot.pbo) );
-				GL_CHECK(glBufferData(GL_PIXEL_PACK_BUFFER, length, NULL, GL_STREAM_READ) );
+
+				// glBufferData can fail (GL_OUT_OF_MEMORY): then the buffer has no
+				// usable storage, so keep the capacity unknown and take the
+				// blocking path. Errors left by earlier calls are cleared first
+				// so they are not mistaken for this one.
+				while (GL_NO_ERROR != glGetError() ) {}
+				glBufferData(GL_PIXEL_PACK_BUFFER, length, NULL, GL_STREAM_READ);
+
+				if (GL_NO_ERROR != glGetError() )
+				{
+					while (GL_NO_ERROR != glGetError() ) {}
+					slot.capacity = 0;
+					GL_CHECK(glBindBuffer(GL_PIXEL_PACK_BUFFER, 0) );
+					BX_TRACE("Screenshot readback %s: unable to allocate the pixel pack buffer.", _filePath);
+					return false;
+				}
+
 				slot.capacity = length;
 			}
 			else
