@@ -466,6 +466,7 @@ GL_IMPORT______(false, PFNGLVERTEXATTRIB3FPROC,                    glVertexAttri
 GL_IMPORT______(false, PFNGLVERTEXATTRIB4FPROC,                    glVertexAttrib4f);
 GL_IMPORT______(false, PFNGLVIEWPORTPROC,                          glViewport);
 GL_IMPORT______(true,  PFNGLWAITSYNCPROC,                          glWaitSync);
+GL_IMPORT______(true,  PFNGLCLIENTWAITSYNCPROC,                    glClientWaitSync);
 
 #	if BGFX_CONFIG_RENDERER_OPENGL
 GL_IMPORT______(false, PFNGLCLEARDEPTHPROC,                        glClearDepth);
@@ -682,6 +683,7 @@ GL_IMPORT______(true,  PFNGLINVALIDATEFRAMEBUFFERPROC,             glInvalidateF
 GL_IMPORT______(true,  PFNGLFENCESYNCPROC,                         glFenceSync);
 GL_IMPORT______(true,  PFNGLDELETESYNCPROC,                        glDeleteSync);
 GL_IMPORT______(true,  PFNGLWAITSYNCPROC,                          glWaitSync);
+GL_IMPORT______(true,  PFNGLCLIENTWAITSYNCPROC,                    glClientWaitSync);
 
 #	endif // !BGFX_USE_GL_DYNAMIC_LIB
 #endif // !BGFX_CONFIG_RENDERER_OPENGL

@@ -171,14 +171,50 @@ namespace bgfx { namespace vk
 			{
 				return false;
 			}
-			for (uint32_t yy = 0; yy < height; ++yy)
+			// mapPixel() as byte strides: the source pixel of logical (x, y) is at
+			// origin + x*stepX + y*stepY. Walking it in square tiles keeps both the
+			// reads and the writes within a few cache lines; a per-pixel mapPixel()
+			// and variable-size memcpy took ~57 ms for a 2000x1200 capture on an
+			// Adreno 610 tablet (labelle-bgfx#300).
+			const int64_t bpp = int64_t(_bytesPerPixel), srcPitch = int64_t(_srcPitch);
+			int64_t origin = 0, stepX = bpp, stepY = srcPitch;
+			switch (rotation)
 			{
-				for (uint32_t xx = 0; xx < width; ++xx)
+			case Clockwise90: origin = int64_t(height-1)*bpp; stepX = srcPitch; stepY = -bpp; break;
+			case Clockwise180: origin = int64_t(height-1)*srcPitch+int64_t(width-1)*bpp; stepX = -bpp; stepY = -srcPitch; break;
+			case Clockwise270: origin = int64_t(width-1)*srcPitch; stepX = -srcPitch; stepY = bpp; break;
+			default: break;
+			}
+			const uint8_t* src = static_cast<const uint8_t*>(_src);
+			uint8_t* dst = static_cast<uint8_t*>(_dst);
+			const uint32_t kTile = 32;
+			for (uint32_t ty = 0; ty < height; ty += kTile)
+			{
+				const uint32_t yEnd = height-ty < kTile ? height : ty+kTile;
+				for (uint32_t tx = 0; tx < width; tx += kTile)
 				{
-					const Point point = mapPixel(xx, yy);
-					memcpy(static_cast<uint8_t*>(_dst)+uint64_t(yy)*_dstPitch+uint64_t(xx)*_bytesPerPixel
-						, static_cast<const uint8_t*>(_src)+uint64_t(point.y)*_srcPitch+uint64_t(point.x)*_bytesPerPixel
-						, _bytesPerPixel);
+					const uint32_t xEnd = width-tx < kTile ? width : tx+kTile;
+					for (uint32_t yy = ty; yy < yEnd; ++yy)
+					{
+						// Byte offsets, not pointers: stepping a pointer past the
+						// last pixel of a row would form an out-of-range pointer.
+						uint8_t* out = dst+uint64_t(yy)*_dstPitch+uint64_t(tx)*_bytesPerPixel;
+						int64_t in = origin+int64_t(tx)*stepX+int64_t(yy)*stepY;
+						if (4 == _bytesPerPixel)
+						{
+							for (uint32_t xx = tx; xx < xEnd; ++xx, out += 4, in += stepX)
+							{
+								memcpy(out, src+in, 4);
+							}
+						}
+						else
+						{
+							for (uint32_t xx = tx; xx < xEnd; ++xx, out += _bytesPerPixel, in += stepX)
+							{
+								memcpy(out, src+in, _bytesPerPixel);
+							}
+						}
+					}
 				}
 			}
 			return true;

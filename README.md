@@ -47,6 +47,24 @@ Run the coordinate, projection, readback and depth-layout tests with
 `zig build test -Dwith_shaderc=false`. Actual rotated-surface rendering,
 composition and performance still require device validation.
 
+## Asynchronous screenshot readback (labelle-toolkit fork)
+
+Upstream fulfils `bgfx::requestScreenShot` by waiting on the render thread
+for the GPU to finish the frame before it calls `CallbackI::screenShot`. On
+Metal, Vulkan and OpenGL (main back buffer, GL 3.2+/ES 3.0+, not WebGL) this
+fork only records the copy into a persistent CPU-visible buffer and hands the
+pixels to `screenShot` once the GPU is done, checked once per frame without
+waiting. `screenShot` is still called on the render thread, once per request
+and in request order, usually one or two frames later than upstream. Pending
+captures are delivered at shutdown. D3D11/D3D12 keep the blocking readback.
+
+The patch lives in `libs/bgfx/src/screenshot_readback*.h` plus a few hook
+lines in each renderer (and a `pollScreenShots` hook in `bgfx.cpp`), so syncs
+with upstream stay small merges. Build with `-Dscreenshot_async_readback=false`
+(it sets `BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK` to 0) to get upstream's
+blocking behaviour back, for code that requests a screenshot, calls `frame()`
+once and expects the capture to be done.
+
 ## License
 
 Folders `libs`, `shaders` is copy&paste from [bgfx](https://github.com/bkaradzic/bgfx) for more sell-contained

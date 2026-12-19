@@ -9,6 +9,7 @@
 #	include <bx/pixelformat.h>
 #	include "renderer_vk.h"
 #	include "video_vk.h"
+#	include "screenshot_readback_vk.h"
 
 #if BX_PLATFORM_OSX
 #	import <Cocoa/Cocoa.h>
@@ -3161,6 +3162,8 @@ VK_IMPORT_DEVICE
 
 		void shutdown()
 		{
+			m_screenShotReadback.shutdown(*this);
+
 			VK_CHECK(vkDeviceWaitIdle(m_device) );
 
 			if (m_timerQuerySupport)
@@ -3664,6 +3667,11 @@ VK_IMPORT_DEVICE
 
 		void requestScreenShot(FrameBufferHandle _fbh, const char* _filePath) override
 		{
+			if (m_screenShotReadback.claim(_fbh) )
+			{
+				return;
+			}
+
 			FrameBufferVK& frameBuffer = getFrameBuffer(_fbh);
 			const SwapChainVK& swapChain = frameBuffer.m_swapChain;
 
@@ -3672,6 +3680,10 @@ VK_IMPORT_DEVICE
 				BX_TRACE("Unable to capture screenshot %s.", _filePath);
 				return;
 			}
+
+			// The blocking readback below delivers at once: deliver the earlier
+			// async requests first, to keep request order.
+			m_screenShotReadback.flush(*this);
 
 			frameBuffer.resolve();
 
@@ -3701,6 +3713,11 @@ VK_IMPORT_DEVICE
 
 			vkDestroy(stagingBuffer);
 			recycleMemory(stagingMemory);
+		}
+
+		void pollScreenShots() override
+		{
+			m_screenShotReadback.poll(*this);
 		}
 
 		void invalidateOcclusionQuery(OcclusionQueryHandle _handle) override
@@ -7238,6 +7255,7 @@ VK_IMPORT_DEVICE
 
 		uint32_t        m_maxFrameLatency;
 		CommandQueueVK  m_cmd;
+		ScreenShotReadbackVK m_screenShotReadback;
 		VkCommandBuffer m_commandBuffer;
 
 		VkDevice m_device;
@@ -15645,6 +15663,8 @@ VK_DESTROY
 			BGFX_PROFILER_SCOPE("stagingScratchBuffer::flush", kColorResource);
 			stagingScratchBuffer.flush();
 		}
+
+		m_screenShotReadback.record(*this, _render);
 
 		if (!_render->m_flush)
 		{

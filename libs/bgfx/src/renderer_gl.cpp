@@ -7,6 +7,7 @@
 
 #if (BGFX_CONFIG_RENDERER_OPENGLES || BGFX_CONFIG_RENDERER_OPENGL)
 #	include "renderer_gl.h"
+#	include "screenshot_readback_gl.h"
 #	include <bx/pixelformat.h>
 #	include <bx/timer.h>
 #	include <bx/scanner.h>
@@ -2408,6 +2409,8 @@ namespace bgfx { namespace gl
 			m_version     = getGLString(GL_VERSION);
 			m_glslVersion = getGLString(GL_SHADING_LANGUAGE_VERSION);
 
+			m_screenShotReadback.init();
+
 			if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
 			{
 				m_essl310Support = 31 <= getGLVersion(m_glslVersion, "GLSL ES ");
@@ -3352,6 +3355,8 @@ namespace bgfx { namespace gl
 
 		void shutdown()
 		{
+			m_screenShotReadback.shutdown();
+
 			if (m_vaoSupport)
 			{
 				GL_CHECK(glBindVertexArray(0) );
@@ -4239,6 +4244,16 @@ namespace bgfx { namespace gl
 				return;
 			}
 
+			if (isValid(_handle)
+			&&  !m_screenShotReadback.m_ring.empty() )
+			{
+				// This capture takes the blocking path and delivers at once:
+				// deliver the earlier async requests first (they belong to the
+				// main context), to keep request order.
+				m_glctx.makeCurrent(NULL);
+				m_screenShotReadback.flush();
+			}
+
 			m_glctx.makeCurrent(swapChain);
 
 			if (isValid(_handle)
@@ -4250,6 +4265,36 @@ namespace bgfx { namespace gl
 				frameBuffer.resolveSwapChainFbo();
 
 				GL_CHECK(glBindFramebuffer(GL_READ_FRAMEBUFFER, frameBuffer.swapChainReadFbo() ) );
+			}
+
+			{
+				const TextureFormat::Enum readFormat = GL_RGBA == m_readPixelsFmt
+					? TextureFormat::RGBA8
+					: TextureFormat::BGRA8
+					;
+				const TextureFormat::Enum wantedFormat = isValid(_handle)
+					? m_frameBuffers[_handle.idx].m_desc.formatColor
+					: m_mainSwapChain.formatColor
+					;
+				const bool swizzle = wantedFormat != readFormat
+					&& (TextureFormat::RGBA8 == wantedFormat || TextureFormat::BGRA8 == wantedFormat)
+					;
+
+				if (!isValid(_handle)
+				&&  m_screenShotReadback.request(_filePath, width, height, m_readPixelsFmt, swizzle ? wantedFormat : readFormat, swizzle) )
+				{
+					m_glctx.makeCurrent(NULL);
+					GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_backBufferFbo) );
+					return;
+				}
+
+				if (!isValid(_handle) )
+				{
+					// The async path could not take this main back buffer
+					// capture (its context is current): deliver the earlier
+					// async requests before the blocking one below.
+					m_screenShotReadback.flush();
+				}
 			}
 
 			uint32_t length = width*height*4;
@@ -4294,6 +4339,15 @@ namespace bgfx { namespace gl
 
 			m_glctx.makeCurrent(NULL);
 			GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_backBufferFbo) );
+		}
+
+		void pollScreenShots() override
+		{
+			if (!m_screenShotReadback.m_ring.empty() )
+			{
+				m_glctx.makeCurrent(NULL);
+				m_screenShotReadback.poll();
+			}
 		}
 
 		void invalidateOcclusionQuery(OcclusionQueryHandle _handle) override
@@ -5955,6 +6009,7 @@ namespace bgfx { namespace gl
 		uint64_t m_hash;
 
 		GLenum m_readPixelsFmt;
+		ScreenShotReadbackGL m_screenShotReadback;
 		GLuint m_backBufferFbo;
 		GLuint m_msaaBackBufferFbo;
 		GLuint m_msaaBackBufferRbos[2];

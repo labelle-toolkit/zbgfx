@@ -36,10 +36,21 @@ pub fn build(b: *std.Build) !void {
         .file = b.path("tests/vulkan_properties_chain.cpp"),
         .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
     });
-    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain and program-status tests");
+    // Async screenshot readback ring (libs/bgfx/src/screenshot_readback.h,
+    // labelle-bgfx#300): request-order delivery and slot reuse.
+    const screenshot_ring_tests = b.addExecutable(.{
+        .name = "screenshot-readback-ring-tests",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    screenshot_ring_tests.root_module.addCSourceFile(.{
+        .file = b.path("tests/screenshot_readback_ring.cpp"),
+        .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
+    });
+    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain, program-status and screenshot-readback tests");
     test_step.dependOn(&b.addRunArtifact(rotation_tests).step);
     test_step.dependOn(&b.addRunArtifact(program_status_tests).step);
     test_step.dependOn(&b.addRunArtifact(properties_chain_tests).step);
+    test_step.dependOn(&b.addRunArtifact(screenshot_ring_tests).step);
 
     //
     // OPTIONS
@@ -70,6 +81,12 @@ pub fn build(b: *std.Build) !void {
         // (VideoToolbox + CoreMedia + CoreVideo on Apple). Default OFF; opt in
         // per project.
         .video = b.option(bool, "video", "Compile bgfx's native video decoder (BGFX_CONFIG_VIDEO)") orelse false,
+        // Asynchronous screenshot readback (fork patch, labelle-bgfx#300): the
+        // screenShot callback arrives one to two frames after the request.
+        // Turn it off to get upstream's blocking readback back, e.g. for code
+        // that calls requestScreenShot, then frame() once, and expects the
+        // capture to be done.
+        .screenshot_async_readback = b.option(bool, "screenshot_async_readback", "Read screenshots back asynchronously on Metal/Vulkan/GL (BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK)") orelse true,
         // shaderc is a host-side codegen tool that pulls in a large native
         // toolchain (glslang, spirv-tools, ...); it cannot be built for wasm.
         // Default it off for emscripten (it can still be forced on).
@@ -275,6 +292,7 @@ pub fn build(b: *std.Build) !void {
 
     bgfx.root_module.addCMacro("BGFX_CONFIG_MULTITHREADED", if (options.multithread) "1" else "0");
     bgfx.root_module.addCMacro("BGFX_CONFIG_VIDEO", if (options.video) "1" else "0");
+    bgfx.root_module.addCMacro("BGFX_CONFIG_SCREENSHOT_ASYNC_READBACK", if (options.screenshot_async_readback) "1" else "0");
 
     bgfx.root_module.addIncludePath(b.path("includes"));
 

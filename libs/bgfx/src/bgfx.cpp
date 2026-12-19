@@ -3899,6 +3899,7 @@ namespace bgfx
 
 				{
 					BGFX_PROFILER_SCOPE("bgfx/Screenshot", kColorResource);
+					m_renderCtx->pollScreenShots();
 					for (uint8_t ii = 0, num = m_render->m_numScreenShots; ii < num; ++ii)
 					{
 						const ScreenShot& screenShot = m_render->m_screenShot[ii];
