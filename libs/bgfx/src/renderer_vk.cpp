@@ -11901,12 +11901,12 @@ VK_DESTROY
 		const uint32_t index = SwapChainMsaaVK::select(samples, _index, supported);
 
 		BX_WARN(index == _index
-			, "Create swapchain: %dx MSAA is not available for surface format %d (format sample counts 0x%x, query: %s) together with the allowed counts 0x%x (a caller-owned depth's), using %dx."
+			, "Create swapchain: %dx MSAA is not available for surface format %d (format sample counts 0x%x, query: %s)%s, using %dx."
 			, s_msaa[_index].Count
 			, _format
 			, VK_SUCCESS == result ? properties.sampleCounts : 0
 			, getName(result)
-			, _allowed
+			, ~VkSampleCountFlags(0) == _allowed ? "" : " with the caller-owned depth's sample count"
 			, s_msaa[index].Count
 			);
 
@@ -11950,7 +11950,10 @@ VK_DESTROY
 			// attachment was matched to this depth above; it still differs only
 			// when the surface format can't do the depth's count (or the depth
 			// has more samples than requested), and attaching it would then be
-			// invalid (labelle-bgfx#268).
+			// invalid (labelle-bgfx#268). The mismatch is permanent, but the
+			// callers treat a failure here as transient and recreate the swap
+			// chain every frame: nothing is presented until the caller supplies
+			// a depth texture with a count the surface format supports.
 			if (texture.m_sampler.Count != m_sampler.Count)
 			{
 				BX_TRACE("Create swapchain error: the depth texture has %dx MSAA, but the surface format allows %dx (requested %dx)."
