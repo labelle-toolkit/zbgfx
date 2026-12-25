@@ -41,6 +41,7 @@
 #include <vulkan-local/vulkan_beta.h>
 #include "surface_rotation_vk.h"
 #include "physical_device_properties_vk.h"
+#include "swapchain_msaa_vk.h"
 
 // vulkan.h pulls X11 crap...
 #if defined(None)

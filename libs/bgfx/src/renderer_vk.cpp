@@ -2997,6 +2997,22 @@ VK_IMPORT_DEVICE
 
 							bx::free(g_allocator, surfaceFormats);
 						}
+
+						// labelle-bgfx#268: the format the swap chain was created with
+						// is a valid back buffer format even when the loop above
+						// matched none of the surface's entries to it: a surface that
+						// reports a single VK_FORMAT_UNDEFINED entry (any format) keeps
+						// the requested one, and an unsupported request falls back to
+						// another format. Without the cap, bgfx's back buffer format
+						// lookup (findBackBufferFormat) and the reset assert reject
+						// the format the swap chain is using.
+						const TextureFormat::Enum backBufferFormat = m_backBuffer.m_swapChain.m_colorFormat;
+
+						if (TextureFormat::Unknown < backBufferFormat
+						&&  TextureFormat::UnknownDepth > backBufferFormat)
+						{
+							g_caps.formats[backBufferFormat] |= BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER;
+						}
 					}
 				}
 				else
@@ -11839,13 +11855,70 @@ VK_DESTROY
 		m_backBufferMemory = 0;
 	}
 
+	// labelle-bgfx#268: the swap chain's MSAA sample count, checked against
+	// the exact surface format with the MSAA attachment's usage
+	// (TextureVK::createImages), so image creation does not fail or go out of
+	// spec (see SwapChainMsaaVK).
+	static uint32_t findSwapChainMsaaIndex(VkPhysicalDevice _physicalDevice, VkFormat _format, uint32_t _index)
+	{
+		if (1 >= s_msaa[_index].Count)
+		{
+			return _index;
+		}
+
+		VkImageFormatProperties properties;
+		const VkResult result = vkGetPhysicalDeviceImageFormatProperties(
+			  _physicalDevice
+			, _format
+			, VK_IMAGE_TYPE_2D
+			, VK_IMAGE_TILING_OPTIMAL
+			, 0
+				| VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+				| VK_IMAGE_USAGE_TRANSFER_DST_BIT
+				| VK_IMAGE_USAGE_SAMPLED_BIT
+				| VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+			, 0
+			, &properties
+			);
+
+		const VkSampleCountFlags supported = VK_SUCCESS == result
+			? properties.sampleCounts
+			: VkSampleCountFlags(VK_SAMPLE_COUNT_1_BIT)
+			;
+
+		VkSampleCountFlags samples[BX_COUNTOF(s_msaa)];
+
+		for (uint32_t ii = 0; ii < BX_COUNTOF(s_msaa); ++ii)
+		{
+			samples[ii] = s_msaa[ii].Sample;
+		}
+
+		const uint32_t index = SwapChainMsaaVK::select(samples, _index, supported);
+
+		BX_WARN(index == _index
+			, "Create swapchain: surface format %d does not support %dx MSAA (query: %s), using %dx."
+			, _format
+			, s_msaa[_index].Count
+			, getName(result)
+			, s_msaa[index].Count
+			);
+
+		return index;
+	}
+
 	VkResult SwapChainVK::createAttachments(VkCommandBuffer _commandBuffer)
 	{
 		BGFX_PROFILER_SCOPE("SwapChainVK::createAttachments", kColorFrame);
 
 		VkResult result = VK_SUCCESS;
 
-		const uint32_t samplerIndex = (m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT;
+		// The color and depth attachments share one sample count, checked
+		// against the exact surface format (labelle-bgfx#268).
+		const uint32_t samplerIndex = findSwapChainMsaaIndex(
+			  s_renderVK->m_physicalDevice
+			, m_sci.imageFormat
+			, (m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT
+			);
 		const uint64_t textureFlags = (uint64_t(samplerIndex + 1) << BGFX_TEXTURE_RT_MSAA_SHIFT) | BGFX_TEXTURE_RT_WRITE_ONLY;
 		m_sampler = s_msaa[samplerIndex];
 

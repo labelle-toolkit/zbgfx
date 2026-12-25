@@ -46,11 +46,22 @@ pub fn build(b: *std.Build) !void {
         .file = b.path("tests/screenshot_readback_ring.cpp"),
         .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
     });
-    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain, program-status and screenshot-readback tests");
+    // Swap-chain MSAA sample count against the exact surface format
+    // (libs/bgfx/src/swapchain_msaa_vk.h, labelle-bgfx#268).
+    const swapchain_msaa_tests = b.addExecutable(.{
+        .name = "vulkan-swapchain-msaa-tests",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    swapchain_msaa_tests.root_module.addCSourceFile(.{
+        .file = b.path("tests/vulkan_swapchain_msaa.cpp"),
+        .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
+    });
+    const test_step = b.step("test", "Run generic Vulkan surface-coordinate, properties-chain, swap-chain MSAA, program-status and screenshot-readback tests");
     test_step.dependOn(&b.addRunArtifact(rotation_tests).step);
     test_step.dependOn(&b.addRunArtifact(program_status_tests).step);
     test_step.dependOn(&b.addRunArtifact(properties_chain_tests).step);
     test_step.dependOn(&b.addRunArtifact(screenshot_ring_tests).step);
+    test_step.dependOn(&b.addRunArtifact(swapchain_msaa_tests).step);
 
     //
     // OPTIONS
