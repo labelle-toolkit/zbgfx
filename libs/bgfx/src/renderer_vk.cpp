@@ -2986,8 +2986,12 @@ VK_IMPORT_DEVICE
 										continue;
 									}
 
-									if (surfaceFormat.format == s_textureFormat[ii].m_fmt
-									||  surfaceFormat.format == s_textureFormat[ii].m_fmtSrgb)
+									// labelle-bgfx#268: a single VK_FORMAT_UNDEFINED entry
+									// means "any format", not the formats (R1, ...) whose
+									// table entry is VK_FORMAT_UNDEFINED.
+									if (VK_FORMAT_UNDEFINED != surfaceFormat.format
+									&& (surfaceFormat.format == s_textureFormat[ii].m_fmt
+									||  surfaceFormat.format == s_textureFormat[ii].m_fmtSrgb) )
 									{
 										g_caps.formats[ii] |= BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER;
 										break;
@@ -11858,8 +11862,9 @@ VK_DESTROY
 	// labelle-bgfx#268: the swap chain's MSAA sample count, checked against
 	// the exact surface format with the MSAA attachment's usage
 	// (TextureVK::createImages), so image creation does not fail or go out of
-	// spec (see SwapChainMsaaVK).
-	static uint32_t findSwapChainMsaaIndex(VkPhysicalDevice _physicalDevice, VkFormat _format, uint32_t _index)
+	// spec (see SwapChainMsaaVK). `_allowed` further restricts the counts:
+	// a caller-owned depth attachment allows only its own.
+	static uint32_t findSwapChainMsaaIndex(VkPhysicalDevice _physicalDevice, VkFormat _format, uint32_t _index, VkSampleCountFlags _allowed)
 	{
 		if (1 >= s_msaa[_index].Count)
 		{
@@ -11881,10 +11886,10 @@ VK_DESTROY
 			, &properties
 			);
 
-		const VkSampleCountFlags supported = VK_SUCCESS == result
+		const VkSampleCountFlags supported = _allowed & (VK_SUCCESS == result
 			? properties.sampleCounts
 			: VkSampleCountFlags(VK_SAMPLE_COUNT_1_BIT)
-			;
+			);
 
 		VkSampleCountFlags samples[BX_COUNTOF(s_msaa)];
 
@@ -11896,10 +11901,12 @@ VK_DESTROY
 		const uint32_t index = SwapChainMsaaVK::select(samples, _index, supported);
 
 		BX_WARN(index == _index
-			, "Create swapchain: surface format %d does not support %dx MSAA (query: %s), using %dx."
+			, "Create swapchain: surface format %d (sample counts 0x%x, query: %s; allowed 0x%x) does not support %dx MSAA, using %dx."
 			, _format
-			, s_msaa[_index].Count
+			, VK_SUCCESS == result ? properties.sampleCounts : 0
 			, getName(result)
+			, _allowed
+			, s_msaa[_index].Count
 			, s_msaa[index].Count
 			);
 
@@ -11913,11 +11920,19 @@ VK_DESTROY
 		VkResult result = VK_SUCCESS;
 
 		// The color and depth attachments share one sample count, checked
-		// against the exact surface format (labelle-bgfx#268).
+		// against the exact surface format (labelle-bgfx#268). A caller-owned
+		// depth texture keeps the count it was created with (the frontend
+		// already lowered it to the depth format's caps), so the color
+		// attachment steps down to that count when the format supports it.
+		const VkSampleCountFlags allowedSamples = isValid(m_desc.depth)
+			? VkSampleCountFlags(s_renderVK->m_textures[m_desc.depth.idx].m_sampler.Sample)
+			: ~VkSampleCountFlags(0)
+			;
 		const uint32_t samplerIndex = findSwapChainMsaaIndex(
 			  s_renderVK->m_physicalDevice
 			, m_sci.imageFormat
 			, (m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT
+			, allowedSamples
 			);
 		const uint64_t textureFlags = (uint64_t(samplerIndex + 1) << BGFX_TEXTURE_RT_MSAA_SHIFT) | BGFX_TEXTURE_RT_WRITE_ONLY;
 		m_sampler = s_msaa[samplerIndex];
@@ -11931,11 +11946,11 @@ VK_DESTROY
 		{
 			TextureVK& texture = s_renderVK->m_textures[m_desc.depth.idx];
 
-			// The render pass and framebuffer use one sample count. The frontend
-			// checked the caller's depth against the requested count; after a
-			// step-down for the surface format (findSwapChainMsaaIndex) it no
-			// longer matches, and attaching it would be invalid
-			// (labelle-bgfx#268).
+			// The render pass and framebuffer use one sample count. The color
+			// attachment was matched to this depth above; it still differs only
+			// when the surface format can't do the depth's count (or the depth
+			// has more samples than requested), and attaching it would then be
+			// invalid (labelle-bgfx#268).
 			if (texture.m_sampler.Count != m_sampler.Count)
 			{
 				BX_TRACE("Create swapchain error: the depth texture has %dx MSAA, but the surface format allows %dx (requested %dx)."

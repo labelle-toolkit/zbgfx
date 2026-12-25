@@ -36,6 +36,11 @@ int main()
 	// nearest supported count): 8x entry reads 4x, which the format has.
 	const VkSampleCountFlags collapsed[] = { VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_2_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_4_BIT };
 	CHECK(4 == SwapChainMsaaVK::select(collapsed, 4, upTo4) );
+	// A caller-owned depth texture (renderer_vk.cpp masks the format's counts
+	// with its count): color matches a 2x depth under a 4x request, and with
+	// a count the format lacks it ends at 1x, which createAttachments rejects.
+	CHECK(1 == SwapChainMsaaVK::select(s_samples, 2, upTo4 & VK_SAMPLE_COUNT_2_BIT) );
+	CHECK(0 == SwapChainMsaaVK::select(s_samples, 2, no2 & VK_SAMPLE_COUNT_2_BIT) );
 
 	printf("vulkan swapchain msaa: ok\n");
 	return 0;
