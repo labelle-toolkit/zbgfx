@@ -2986,8 +2986,12 @@ VK_IMPORT_DEVICE
 										continue;
 									}
 
-									if (surfaceFormat.format == s_textureFormat[ii].m_fmt
-									||  surfaceFormat.format == s_textureFormat[ii].m_fmtSrgb)
+									// labelle-bgfx#268: a single VK_FORMAT_UNDEFINED entry
+									// means "any format", not the formats (R1, ...) whose
+									// table entry is VK_FORMAT_UNDEFINED.
+									if (VK_FORMAT_UNDEFINED != surfaceFormat.format
+									&& (surfaceFormat.format == s_textureFormat[ii].m_fmt
+									||  surfaceFormat.format == s_textureFormat[ii].m_fmtSrgb) )
 									{
 										g_caps.formats[ii] |= BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER;
 										break;
@@ -2996,6 +3000,22 @@ VK_IMPORT_DEVICE
 							}
 
 							bx::free(g_allocator, surfaceFormats);
+						}
+
+						// labelle-bgfx#268: the format the swap chain was created with
+						// is a valid back buffer format even when the loop above
+						// matched none of the surface's entries to it: a surface that
+						// reports a single VK_FORMAT_UNDEFINED entry (any format) keeps
+						// the requested one, and an unsupported request falls back to
+						// another format. Without the cap, bgfx's back buffer format
+						// lookup (findBackBufferFormat) and the reset assert reject
+						// the format the swap chain is using.
+						const TextureFormat::Enum backBufferFormat = m_backBuffer.m_swapChain.m_colorFormat;
+
+						if (TextureFormat::Unknown < backBufferFormat
+						&&  TextureFormat::UnknownDepth > backBufferFormat)
+						{
+							g_caps.formats[backBufferFormat] |= BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER;
 						}
 					}
 				}
@@ -11839,13 +11859,81 @@ VK_DESTROY
 		m_backBufferMemory = 0;
 	}
 
+	// labelle-bgfx#268: the swap chain's MSAA sample count, checked against
+	// the exact surface format with the MSAA attachment's usage
+	// (TextureVK::createImages), so image creation does not fail or go out of
+	// spec (see SwapChainMsaaVK). `_allowed` further restricts the counts:
+	// a caller-owned depth attachment allows only its own.
+	static uint32_t findSwapChainMsaaIndex(VkPhysicalDevice _physicalDevice, VkFormat _format, uint32_t _index, VkSampleCountFlags _allowed)
+	{
+		if (1 >= s_msaa[_index].Count)
+		{
+			return _index;
+		}
+
+		VkImageFormatProperties properties;
+		const VkResult result = vkGetPhysicalDeviceImageFormatProperties(
+			  _physicalDevice
+			, _format
+			, VK_IMAGE_TYPE_2D
+			, VK_IMAGE_TILING_OPTIMAL
+			, 0
+				| VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+				| VK_IMAGE_USAGE_TRANSFER_DST_BIT
+				| VK_IMAGE_USAGE_SAMPLED_BIT
+				| VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+			, 0
+			, &properties
+			);
+
+		const VkSampleCountFlags supported = _allowed & (VK_SUCCESS == result
+			? properties.sampleCounts
+			: VkSampleCountFlags(VK_SAMPLE_COUNT_1_BIT)
+			);
+
+		VkSampleCountFlags samples[BX_COUNTOF(s_msaa)];
+
+		for (uint32_t ii = 0; ii < BX_COUNTOF(s_msaa); ++ii)
+		{
+			samples[ii] = s_msaa[ii].Sample;
+		}
+
+		const uint32_t index = SwapChainMsaaVK::select(samples, _index, supported);
+
+		BX_WARN(index == _index
+			, "Create swapchain: %dx MSAA is not available for surface format %d (format sample counts 0x%x, query: %s)%s, using %dx."
+			, s_msaa[_index].Count
+			, _format
+			, VK_SUCCESS == result ? properties.sampleCounts : 0
+			, getName(result)
+			, ~VkSampleCountFlags(0) == _allowed ? "" : " with the caller-owned depth's sample count"
+			, s_msaa[index].Count
+			);
+
+		return index;
+	}
+
 	VkResult SwapChainVK::createAttachments(VkCommandBuffer _commandBuffer)
 	{
 		BGFX_PROFILER_SCOPE("SwapChainVK::createAttachments", kColorFrame);
 
 		VkResult result = VK_SUCCESS;
 
-		const uint32_t samplerIndex = (m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT;
+		// The color and depth attachments share one sample count, checked
+		// against the exact surface format (labelle-bgfx#268). A caller-owned
+		// depth texture keeps the count it was created with (the frontend
+		// already lowered it to the depth format's caps), so the color
+		// attachment steps down to that count when the format supports it.
+		const VkSampleCountFlags allowedSamples = isValid(m_desc.depth)
+			? VkSampleCountFlags(s_renderVK->m_textures[m_desc.depth.idx].m_sampler.Sample)
+			: ~VkSampleCountFlags(0)
+			;
+		const uint32_t samplerIndex = findSwapChainMsaaIndex(
+			  s_renderVK->m_physicalDevice
+			, m_sci.imageFormat
+			, (m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT
+			, allowedSamples
+			);
 		const uint64_t textureFlags = (uint64_t(samplerIndex + 1) << BGFX_TEXTURE_RT_MSAA_SHIFT) | BGFX_TEXTURE_RT_WRITE_ONLY;
 		m_sampler = s_msaa[samplerIndex];
 
@@ -11857,6 +11945,29 @@ VK_DESTROY
 		if (isValid(m_desc.depth) )
 		{
 			TextureVK& texture = s_renderVK->m_textures[m_desc.depth.idx];
+
+			// The render pass and framebuffer use one sample count. The color
+			// attachment was matched to this depth above; it still differs only
+			// when the surface format can't do the depth's count (or the depth
+			// has more samples than requested), and attaching it would then be
+			// invalid (labelle-bgfx#268). The mismatch is permanent, but the
+			// callers treat a failure here as transient and recreate the swap
+			// chain every frame: nothing is presented until the caller supplies
+			// a depth texture with a count the surface format supports.
+			if (texture.m_sampler.Count != m_sampler.Count)
+			{
+				BX_TRACE("Create swapchain error: the depth texture has %dx MSAA, but the surface format allows %dx (requested %dx)."
+					, texture.m_sampler.Count
+					, m_sampler.Count
+					, s_msaa[(m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT].Count
+					);
+				BX_WARN(false
+					, "Create swapchain: depth texture sample count %d does not match the swap chain's %d."
+					, texture.m_sampler.Count
+					, m_sampler.Count
+					);
+				return VK_ERROR_FORMAT_NOT_SUPPORTED;
+			}
 
 			result = texture.createView(0, 1, 0, 1
 				, VK_IMAGE_VIEW_TYPE_2D
