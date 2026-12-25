@@ -11901,12 +11901,12 @@ VK_DESTROY
 		const uint32_t index = SwapChainMsaaVK::select(samples, _index, supported);
 
 		BX_WARN(index == _index
-			, "Create swapchain: surface format %d (sample counts 0x%x, query: %s; allowed 0x%x) does not support %dx MSAA, using %dx."
+			, "Create swapchain: %dx MSAA is not available for surface format %d (format sample counts 0x%x, query: %s) together with the allowed counts 0x%x (a caller-owned depth's), using %dx."
+			, s_msaa[_index].Count
 			, _format
 			, VK_SUCCESS == result ? properties.sampleCounts : 0
 			, getName(result)
 			, _allowed
-			, s_msaa[_index].Count
 			, s_msaa[index].Count
 			);
 
