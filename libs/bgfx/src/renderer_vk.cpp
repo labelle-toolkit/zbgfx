@@ -11931,6 +11931,26 @@ VK_DESTROY
 		{
 			TextureVK& texture = s_renderVK->m_textures[m_desc.depth.idx];
 
+			// The render pass and framebuffer use one sample count. The frontend
+			// checked the caller's depth against the requested count; after a
+			// step-down for the surface format (findSwapChainMsaaIndex) it no
+			// longer matches, and attaching it would be invalid
+			// (labelle-bgfx#268).
+			if (texture.m_sampler.Count != m_sampler.Count)
+			{
+				BX_TRACE("Create swapchain error: the depth texture has %dx MSAA, but the surface format allows %dx (requested %dx)."
+					, texture.m_sampler.Count
+					, m_sampler.Count
+					, s_msaa[(m_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK) >> BGFX_SWAP_CHAIN_MSAA_SHIFT].Count
+					);
+				BX_WARN(false
+					, "Create swapchain: depth texture sample count %d does not match the swap chain's %d."
+					, texture.m_sampler.Count
+					, m_sampler.Count
+					);
+				return VK_ERROR_FORMAT_NOT_SUPPORTED;
+			}
+
 			result = texture.createView(0, 1, 0, 1
 				, VK_IMAGE_VIEW_TYPE_2D
 				, texture.m_aspectFlags
