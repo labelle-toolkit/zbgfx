@@ -1302,9 +1302,32 @@ namespace bgfx { namespace gl
 	class UniformStateCache
 	{
 	public:
-		struct f4   { float val[ 4]; bool operator ==(const f4   &rhs) { const uint64_t *a = (const uint64_t *)this; const uint64_t *b = (const uint64_t *)&rhs; return a[0] == b[0] && a[1] == b[1]; }};
-		struct f3x3 { float val[ 9]; bool operator ==(const f3x3 &rhs) { const uint64_t *a = (const uint64_t *)this; const uint64_t *b = (const uint64_t *)&rhs; return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3] && ((const uint32_t*)a)[8] == ((const uint32_t*)b)[8]; }};
-		struct f4x4 { float val[16]; bool operator ==(const f4x4 &rhs) { const uint64_t *a = (const uint64_t *)this; const uint64_t *b = (const uint64_t *)&rhs; return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3] && a[4] == b[4] && a[5] == b[5] && a[6] == b[6] && a[7] == b[7]; }};
+		// Compared as 32-bit words: float gives only 4-byte alignment, and a
+		// uint64_t load from it is undefined (it aborts under emscripten's
+		// SAFE_HEAP on wasm32).
+		template<uint32_t Num>
+		struct Floats
+		{
+			float val[Num];
+
+			bool operator ==(const Floats& _rhs) const
+			{
+				const uint32_t* a = (const uint32_t*)val;
+				const uint32_t* b = (const uint32_t*)_rhs.val;
+
+				uint32_t diff = 0;
+				for (uint32_t ii = 0; ii < Num; ++ii)
+				{
+					diff |= a[ii] ^ b[ii];
+				}
+
+				return 0 == diff;
+			}
+		};
+
+		using f4   = Floats< 4>;
+		using f3x3 = Floats< 9>;
+		using f4x4 = Floats<16>;
 
 		using IMap    = bx::HashMapT<uint64_t, int>;
 		using F4Map   = bx::HashMapT<uint64_t, f4>;
